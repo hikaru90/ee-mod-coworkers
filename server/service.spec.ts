@@ -144,6 +144,17 @@ describe('createCoworker', () => {
     })
   })
 
+  // Moved from the core's coworkers.integration.spec.ts (the refusal leaves nothing behind).
+  it('a refused model leaves nothing behind: no user, no co-worker', async () => {
+    const { store, deps } = setup()
+    const before = [...store.users.keys()]
+    await expect(createCoworker(owner, { templateId: 'designer', name: 'Nope', modelId: 'anthropic/not-vetted' }, deps)).rejects.toMatchObject({
+      code: 'invalid_model',
+    })
+    expect([...store.users.keys()]).toEqual(before)
+    expect(await listCoworkers(deps.store)).toEqual([])
+  })
+
   it('refuses an unknown template, an unknown manager and a bad cap', async () => {
     const { deps } = setup()
     await expect(createCoworker(owner, { templateId: 'cfo' }, deps)).rejects.toMatchObject({ code: 'invalid_input' })
