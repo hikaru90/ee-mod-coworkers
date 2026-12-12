@@ -63,7 +63,7 @@ describe('coworker-card.svelte', () => {
       seats,
       rhythms,
       timeZone: 'Europe/Berlin',
-      usage: { amounts: { costUsd: 0.5, calls: 4, promptTokens: 1500, completionTokens: 500, cachedTokens: 0 }, billing: null, period: '7' },
+      usage: { amounts: { costUsd: 0.5, promptTokens: 1500, completionTokens: 500 }, billing: null, period: '7' },
     })
     await expect.element(page.getByTestId('coworker-usage-tokens')).toHaveTextContent('2k tokens')
     await expect.element(page.getByTestId('coworker-usage')).toHaveTextContent('Last 7 days')
