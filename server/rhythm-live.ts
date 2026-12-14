@@ -1,6 +1,7 @@
 import type { NoticeDeps } from './notices'
 import type { RhythmDeps, RhythmTarget, TargetAccess } from './rhythms'
 import { messagesChatNow } from './messages-port'
+import { livePrivacy, personLabel } from './privacy'
 
 /**
  * Live wiring of the rhythms and the "Needs you" notices (C6): the Postgres
@@ -25,7 +26,9 @@ export const liveRhythmTargets: TargetAccess = {
     const may = member ? await d.canUse(readerId, c, 'view') : c.kind === 'channel' && !c.private && !c.archived
     if (!may) return null
     if (c.kind === 'channel') return `#${c.name}`
-    const people = new Map((await d.listPeople()).map((p) => [p.id, p.name]))
+    // Privacy mode: a hidden person in the DM reads "Hidden person" (off: their name, as before).
+    const [list, privacy] = await Promise.all([d.listPeople(), livePrivacy(readerId)])
+    const people = new Map(list.map((p) => [p.id, privacy.on ? privacy.displayName(p) : p.name]))
     const others = (await d.memberIds(c.id)).filter((id) => id !== coworkerUserId)
     return others.map((id) => people.get(id) ?? 'Former member').join(', ')
   },
@@ -34,14 +37,16 @@ export const liveRhythmTargets: TargetAccess = {
   // one, and with a few hundred channels Settings → Co-workers took 20 s per co-worker.
   async listFor(coworkerUserId, readerId) {
     const d = await messagesChatNow()
-    const [role, channels, dms, people] = await Promise.all([
+    const [role, channels, dms, people, privacy] = await Promise.all([
       d.role(readerId),
       d.listChannels(),
       d.listDmsFor(coworkerUserId),
       d.listPeople(),
+      livePrivacy(readerId),
     ])
     const member = role !== null
-    const names = new Map(people.map((p) => [p.id, p.name.trim() || p.email]))
+    // Privacy mode: a hidden person reads "Hidden person", nobody by their address (off: as before).
+    const names = new Map(people.map((p) => [p.id, personLabel(privacy, p)]))
     const open = channels.filter((c) => !c.archived).sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
     const dmsNewestFirst = [...dms].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
     // Each check over all of them at once (usableAmong): per channel one by one, a few hundred

@@ -1,6 +1,7 @@
 import type { EventSubscriptionDeps } from './server/event-subscriptions'
 import type { NoticeDeps } from './server/notices'
 import type { RhythmDeps, RhythmView } from './server/rhythms'
+import type { PrivacyReader } from './server/privacy'
 import type { CoworkerRunRow, CoworkerRunStore } from './server/run-store'
 import type { CoworkerActor, CoworkerDeps, CoworkerView, OrgChartEntry } from './server/service'
 import { z } from 'zod'
@@ -72,6 +73,8 @@ export type CoworkersToolDeps = {
   aiSource?: () => Promise<SlotSource>
   /** Where coworkers.avatar_upload stores a picture (default: the avatar blob store). */
   avatarStore?: () => Promise<AvatarStage>
+  /** Privacy mode for one viewer (default: the core's rule, `privacyOf(ctx).forViewer`). */
+  privacy?: PrivacyReader
 }
 
 const READ_ROLES = ['admin', 'member', 'agent']
@@ -315,6 +318,8 @@ async function liveRuns(): Promise<CoworkerRunStore> {
   return (await import('./server/db-run-store')).liveCoworkerRunStore
 }
 
+const livePrivacyReader: PrivacyReader = async (viewerId) => (await import('./server/privacy')).livePrivacy(viewerId)
+
 const liveRunLocations: RunLocationAccess = async (reader, ids) =>
   (await import('./server/run-log')).liveRunLocations(reader, ids)
 
@@ -349,9 +354,12 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
   const notices = opts.notices ?? liveNotices
   const events = opts.events ?? liveEvents
   const aiSource = opts.aiSource ?? liveAiSource
-  const presented = async (view: Promise<CoworkerView>): Promise<CoworkerView> => {
-    const [v, source] = await Promise.all([view, aiSource()])
-    return (await service()).presentCoworker(v, source)
+  const privacy = opts.privacy ?? livePrivacyReader
+  const privacyRules = () => import('./server/privacy')
+  /** A co-worker as the reader sees it: its model under the company's AI source, hidden people masked. */
+  const presented = async (ctx: ToolContext, view: Promise<CoworkerView>): Promise<CoworkerView> => {
+    const [v, source, rule, rules, svc] = await Promise.all([view, aiSource(), privacy(ctx.principal.id), privacyRules(), service()])
+    return rules.presentCoworkerFor(rule, svc.presentCoworker(v, source))
   }
   const avatarStore = opts.avatarStore ?? (async () => runtime().avatars.store())
   const eventService = () => import('./server/event-subscriptions')
@@ -379,9 +387,15 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       inputSchema: emptyInput,
       outputSchema: z.object({ coworkers: z.array(coworkerViewSchema) }),
       permission: { roles: READ_ROLES },
-      handler: async () => {
-        const [list, source, svc] = await Promise.all([(await service()).listCoworkers((await deps()).store), aiSource(), service()])
-        return { coworkers: list.map((c) => svc.presentCoworker(c, source)) }
+      handler: async (ctx) => {
+        const [list, source, svc, rule, rules] = await Promise.all([
+          (await service()).listCoworkers((await deps()).store),
+          aiSource(),
+          service(),
+          privacy(ctx.principal.id),
+          privacyRules(),
+        ])
+        return { coworkers: list.map((c) => rules.presentCoworkerFor(rule, svc.presentCoworker(c, source))) }
       },
     },
     {
@@ -392,7 +406,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       inputSchema: byIdInput,
       outputSchema: coworkerViewSchema,
       permission: { roles: READ_ROLES },
-      handler: async (_ctx, input) => presented((await service()).getCoworker((await deps()).store, byIdInput.parse(input).user_id)),
+      handler: async (ctx, input) => presented(ctx, (await service()).getCoworker((await deps()).store, byIdInput.parse(input).user_id)),
     },
     {
       name: COWORKERS_CREATE_TOOL,
@@ -412,7 +426,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
         const onEigenInference = (await aiSource()) === 'eigeninference'
         const refusal = onEigenInference ? eigenInferenceModelRefusal(i.model_id) : null
         if (refusal) throw refusal
-        return presented(announced(
+        return presented(ctx, announced(
           (await service()).createCoworker(
             await actor(ctx),
             {
@@ -467,7 +481,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
         const i = updateInput.parse(input)
         const refusal = (await aiSource()) === 'eigeninference' ? eigenInferenceModelRefusal(i.model_id) : null
         if (refusal) throw refusal
-        return presented(announced(
+        return presented(ctx, announced(
           (await service()).updateCoworker(
             await actor(ctx),
             {
@@ -499,7 +513,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       outputSchema: coworkerViewSchema,
       permission: { roles: ADMIN_ROLES },
       handler: async (ctx, input) =>
-        presented(announced(
+        presented(ctx, announced(
           (await service()).setCoworkerEnabled(await actor(ctx), { userId: byIdInput.parse(input).user_id, enabled: true }, await deps()),
         )),
     },
@@ -514,7 +528,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       outputSchema: coworkerViewSchema,
       permission: { roles: ADMIN_ROLES },
       handler: async (ctx, input) =>
-        presented(announced(
+        presented(ctx, announced(
           (await service()).setCoworkerEnabled(await actor(ctx), { userId: byIdInput.parse(input).user_id, enabled: false }, await deps()),
         )),
     },
@@ -531,7 +545,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       outputSchema: coworkerViewSchema,
       permission: { roles: ADMIN_ROLES },
       handler: async (ctx, input) =>
-        presented(announced((await service()).removeCoworker(await actor(ctx), { userId: byIdInput.parse(input).user_id }, await deps()))),
+        presented(ctx, announced((await service()).removeCoworker(await actor(ctx), { userId: byIdInput.parse(input).user_id }, await deps()))),
     },
     {
       name: 'coworkers.runs',
@@ -713,7 +727,10 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       inputSchema: emptyInput,
       outputSchema: z.object({ people: z.array(orgChartEntrySchema) }),
       permission: { roles: READ_ROLES },
-      handler: async () => (await service()).orgChart((await deps()).store),
+      handler: async (ctx) => {
+        const [chart, rule, rules] = await Promise.all([(await service()).orgChart((await deps()).store), privacy(ctx.principal.id), privacyRules()])
+        return { people: rules.presentOrgChart(rule, chart.people) }
+      },
     },
     {
       name: 'org.set_position',
@@ -729,7 +746,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       permission: { roles: READ_ROLES },
       handler: async (ctx, input) => {
         const i = setPositionInput.parse(input)
-        return (await service()).setOrgPosition(
+        const seat = await (await service()).setOrgPosition(
           await actor(ctx),
           {
             userId: i.user_id,
@@ -740,6 +757,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
           },
           await deps(),
         )
+        return (await privacyRules()).presentOrgSeat(await privacy(ctx.principal.id), seat)
       },
     },
   ]
