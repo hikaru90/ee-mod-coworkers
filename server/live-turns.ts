@@ -48,6 +48,8 @@ export type ComposeCoworkerTurnsInput = {
   rhythms: CoworkerTurnsDeps['rhythms']
   /** Reads a task as the co-worker (null when it is gone or not its); its comment is posted through the kernel (tasks.comment). */
   readTask: CoworkerTurnsDeps['tasks']['get']
+  /** Does a person's message to the co-worker call for its reply (coworkers.reply_due, wish 7232634b). */
+  replyDue: CoworkerTurnsDeps['replyDue']
   /** "<name> is typing…" while a turn runs: the process's typing board (Messages' `messages.live` port). */
   typing: Pick<TypingBoardPort, 'start'>
   /**
@@ -70,6 +72,7 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
     company: input.company,
     prompts,
     typing: (entry) => input.typing.start(entry),
+    replyDue: input.replyDue,
     agents: {
       reload: async () => {
         await input.runtime.loadAgents(source)
@@ -169,6 +172,26 @@ export async function liveEventDeps(agent: ModuleAgentRuntimeService): Promise<O
 }
 
 /**
+ * The live reply decision (wish 7232634b): coworkers.reply_due, asked in the author's own database
+ * session (the call is the assistant's work on their message, billed to them, like event routing).
+ * Enforced: `reply` → true; `no_reply` → false. A Jev failure throws (the decision service logs it
+ * as failed); the turn is then not queued and the trigger's caller logs the error.
+ */
+export async function liveReplyDue(agent: Pick<ModuleAgentRuntimeService, 'asUser'>): Promise<CoworkerTurnsDeps['replyDue']> {
+  const [{ coworkerReplyDue }, { decisionsOf }, { coworkersContext }] = await Promise.all([
+    import('../decision-kinds'),
+    import('eigen-sdk/official'),
+    import('../context'),
+  ])
+  const decisions = decisionsOf(coworkersContext())
+  return async (input) => {
+    const r = await agent.asUser(input.message.authorId, () => decisions.decide(coworkerReplyDue, input, { requestedBy: input.message.authorId }))
+    if (r.outcome !== 'decided') throw new Error(`coworkers.reply_due is enforced but answered ${r.outcome} for message ${input.message.id}`)
+    return r.choice === 'reply'
+  }
+}
+
+/**
  * Production: the database co-workers, the process's messages hub, the
  * coworker_run queue. Reloads after every co-worker change in this process,
  * resumes unfinished turns at start and sweeps for lost ones.
@@ -205,6 +228,7 @@ export async function startCoworkerTurns(input: {
     rhythms: liveRhythmStore,
     readTask: liveReadTask,
     typing: frames.typing,
+    replyDue: await liveReplyDue(input.agent),
     events,
   })
   await handle.reload()

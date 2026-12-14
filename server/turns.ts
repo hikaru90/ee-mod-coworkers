@@ -7,6 +7,7 @@ import type { Conversation, MessageDto, MessagesChat, Person } from './messages-
 import type { CoworkerStopReason } from '../published/ports'
 import type { CoworkerAssignedTask as AssignedTaskView, ModuleAiSource as SlotSource } from 'eigen-sdk/official'
 import { coworkersHost } from './host'
+import type { CoworkerReplyDueInput } from '../decision-kinds'
 import { assembleCoworkerPrompt, coworkerTurnInput, type CoworkerPromptInput, type PromptPerson } from './prompt'
 import { decideClaim, isThreadTurn } from './run-store'
 import { coworkerRunSessionId, coworkerSessionId, coworkerTaskSessionId, coworkerTriggerFor, TASK_COMMENT_KEY, threadRootOf } from './triggers'
@@ -111,6 +112,12 @@ export type CoworkerTurnsDeps = {
   typing(entry: { conversationId: string; threadRootId: string | null; userId: string }): () => void
   /** Posts as the co-worker (messages.post through the kernel, as its principal). */
   post(coworkerId: string, input: { conversationId: string; body: string; parentId: string | null }): Promise<{ id: string }>
+  /**
+   * Does a person's message that reached the co-worker (a DM, an @mention) call for its reply?
+   * The decision kind coworkers.reply_due (Jev, enforced; wish 7232634b): false queues no turn, so a
+   * summary or report shared with it gets no reply. Throws when Jev gave no answer (fail loud).
+   */
+  replyDue(input: CoworkerReplyDueInput): Promise<boolean>
   /** What one turn's model calls cost (USD): the cost log's rows of the run's trace for that user id. */
   turnCost(coworkerId: string, runId: string): Promise<number>
   /** Runs `fn` in the trace named `runId` (the gateway tags every cost-log row with it). */
@@ -284,6 +291,21 @@ export class CoworkerTurns {
     // Switched off or removed in any process since this one loaded it: it does not take turns.
     const view = await this.deps.coworkers.get(coworkerId)
     if (!view.enabled || view.removedAt) return
+    // Wish 7232634b: the co-worker answers only when the message calls for a reply (Jev decides; never the LLM, never keywords).
+    const author = people.find((p) => p.id === m.authorId)
+    const due = await this.deps.replyDue({
+      coworker: { id: view.id, name: view.name, title: view.title, lens: view.lens },
+      message: {
+        id: m.id,
+        trigger: kind,
+        conversationKind: c.kind,
+        isReply: m.parentId !== null,
+        authorId: m.authorId,
+        authorName: author ? author.name.trim() || author.email : 'Former member',
+        body: m.body,
+      },
+    })
+    if (!due) return
     const key: ThreadKey = { conversationId: c.id, threadRootId: threadRootOf(m, c.kind) }
     await this.deps.runs.enqueue({
       coworkerUserId: coworkerId,
