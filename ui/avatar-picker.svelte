@@ -18,7 +18,9 @@
   /**
    * Avatar picker for AI co-workers (contribution 8cdc80d8): choose from the 8
    * abstract eigenEnterprise CI emblems or upload a custom photo (cropped to a
-   * centered 256×256 WebP and uploaded to POST /api/people/avatar/upload).
+   * centered 256×256 PNG, which every browser can encode, and uploaded to POST
+   * /api/people/avatar/upload; the server stores it as WebP — Safari cannot
+   * encode WebP, wish 3b8b825f).
    * Writes hidden inputs avatar_sent / avatar_preset / avatar_sha256 for the form.
    */
   let {
@@ -77,7 +79,7 @@
     avatarSha256 = null
   }
 
-  function encodeSquareWebp(file: File): Promise<Blob> {
+  function encodeSquarePng(file: File): Promise<Blob> {
     return new Promise((resolve, reject) => {
       const sourceUrl = URL.createObjectURL(file)
       const img = new Image()
@@ -96,13 +98,9 @@
           canvas.toBlob(
             (blob) => {
               if (!blob) return reject(new Error('The avatar image could not be created.'))
-              if (blob.type !== 'image/webp') {
-                return reject(new Error('This browser cannot encode WebP images.'))
-              }
               resolve(blob)
             },
-            'image/webp',
-            0.9,
+            'image/png',
           )
         } catch (err) {
           reject(err instanceof Error ? err : new Error(String(err)))
@@ -129,12 +127,12 @@
     uploading = true
     let localUrl: string | null = null
     try {
-      const webp = await encodeSquareWebp(file)
-      localUrl = URL.createObjectURL(webp)
+      const png = await encodeSquarePng(file)
+      localUrl = URL.createObjectURL(png)
       const res = await fetch('/api/people/avatar/upload', {
         method: 'POST',
-        headers: { 'content-type': 'image/webp' },
-        body: webp,
+        headers: { 'content-type': 'image/png' },
+        body: png,
       })
       const body = (await res.json().catch(() => ({}))) as { sha256?: string; error?: string }
       if (!res.ok || !body.sha256) {

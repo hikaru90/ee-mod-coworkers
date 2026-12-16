@@ -57,7 +57,7 @@ describe('avatar-picker.svelte', () => {
     await expect.element(page.getByTestId('test-cw-avatar-preview')).toHaveAttribute('data-has-image', 'false')
   })
 
-  it('crops/encodes an uploaded image to 256x256 WebP, posts to /api/people/avatar/upload, and previews locally', async () => {
+  it('crops/encodes an uploaded image to a 256x256 PNG (every browser encodes PNG; Safari cannot encode WebP), posts to /api/people/avatar/upload, and previews locally', async () => {
     render(AvatarPicker, { idPrefix: 'test-cw', name: 'Mara', avatarPreset: 'prism' })
     const file = await makePngFile()
     await userEvent.upload(page.getByTestId('test-cw-avatar-file'), file)
@@ -66,8 +66,8 @@ describe('avatar-picker.svelte', () => {
     const [url, init] = fetchSpy.mock.calls[0]!
     expect(url).toBe('/api/people/avatar/upload')
     expect(init?.method).toBe('POST')
-    expect((init?.headers as Record<string, string>)['content-type']).toBe('image/webp')
-    expect((init?.body as Blob).type).toBe('image/webp')
+    expect((init?.headers as Record<string, string>)['content-type']).toBe('image/png')
+    expect((init?.body as Blob).type).toBe('image/png')
 
     await expect.poll(() => inputValue('test-cw-avatar-sha-input')).toBe(SHA)
     expect(inputValue('test-cw-avatar-preset-input')).toBe('')

@@ -89,9 +89,15 @@ const modelField = z.string().min(1).max(200)
 const capField = z.number().positive().max(1000)
 
 const emptyInput = z.object({}).strict()
-/** A cropped square WebP of at most 256 KB, as base64 (same limits as members.set_my_picture). */
+/**
+ * A cropped square PNG, JPEG or WebP of at most 1 MB, as base64 (same limits as members.set_my_picture);
+ * the core stores it as WebP.
+ */
 const avatarUploadInput = z
-  .object({ image_base64: z.string().min(1).max(Math.ceil((256 * 1024) / 3) * 4 + 4), mime: z.literal('image/webp') })
+  .object({
+    image_base64: z.string().min(1).max(Math.ceil((1024 * 1024) / 3) * 4 + 4),
+    mime: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  })
   .strict()
 const byIdInput = z.object({ user_id: userId }).strict()
 const avatarPresetField = z.enum(COWORKER_AVATAR_PRESET_IDS).nullable().optional()
@@ -451,7 +457,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       name: 'coworkers.avatar_upload',
       module: COWORKERS_MODULE_ID,
       summary:
-        'Upload a custom AI co-worker avatar: an already cropped square WebP (64–512 px, at most 256 KB) as base64. Returns its sha256 (and image URL) to pass as avatar_sha256 to coworkers.create or coworkers.update; no co-worker changes until then.',
+        'Upload a custom AI co-worker avatar: an already cropped square PNG, JPEG or WebP (64–512 px, at most 1 MB) as base64; it is stored as WebP. Returns its sha256 (and image URL) to pass as avatar_sha256 to coworkers.create or coworkers.update; no co-worker changes until then.',
       auditClass: 'mutate',
       approvalRisk: 'internal',
       activity: () => 'Uploaded an AI co-worker avatar',
