@@ -24,7 +24,7 @@
     onclose,
     load = async (id: string, period: AiUsagePeriod) => {
       const res = await fetch(`/api/coworkers/${encodeURIComponent(id)}/profile?usage=${period}`)
-      if (!res.ok) throw new Error(`The profile could not be loaded (HTTP ${res.status}).`)
+      if (!res.ok) throw new Error(m.coworkers_profile_load_failed({ status: res.status }))
       return (await res.json()) as CoworkerProfilePayload
     },
   }: {
@@ -75,21 +75,21 @@
     {#if failed}
       <ErrorNotice error={failed} attempted="Opening an AI co-worker's profile in Messages (GET /api/coworkers/[id]/profile)" />
     {:else if !c}
-      <p class="text-sm text-muted-foreground" role="status">Loading…</p>
+      <p class="text-sm text-muted-foreground" role="status">{m.coworkers_profile_loading()}</p>
     {:else}
       <div class="space-y-3 text-sm">
         {#if c.title}<p class="font-medium" data-testid="coworker-profile-title">{c.title}</p>{/if}
         <MentionHandle handle={c.slug} />
         {#if c.accountabilities.length > 0}
           <div>
-            <h3 class="text-xs font-semibold text-muted-foreground">Accountabilities</h3>
+            <h3 class="text-xs font-semibold text-muted-foreground">{m.org_field_accountabilities()}</h3>
             <ul class="list-disc pl-5" data-testid="coworker-profile-accountabilities">
               {#each c.accountabilities as a (a)}<li>{a}</li>{/each}
             </ul>
           </div>
         {/if}
         <div>
-          <h3 class="text-xs font-semibold text-muted-foreground">Lens</h3>
+          <h3 class="text-xs font-semibold text-muted-foreground">{m.coworkers_field_lens()}</h3>
           <p class="whitespace-pre-line" data-testid="coworker-profile-lens">{c.lens}</p>
         </div>
         <p class="text-xs text-muted-foreground">
@@ -104,13 +104,13 @@
         <a
           href={resolve('/(nucleus)/settings/org/[id]', { id: c.id })}
           class="text-sm underline-offset-4 hover:underline"
-          data-testid="coworker-profile-open">Open full profile</a
+          data-testid="coworker-profile-open">{m.coworkers_profile_open_full()}</a
         >
         {#if profile?.canManage}
           <a
             href="{resolve('/coworkers')}#coworker-{c.id}"
             class="text-sm font-medium underline-offset-4 hover:underline"
-            data-testid="coworker-profile-edit">Change in Settings → Co-workers</a
+            data-testid="coworker-profile-edit">{m.coworkers_profile_change_in_settings()}</a
           >
         {/if}
       </Dialog.Footer>

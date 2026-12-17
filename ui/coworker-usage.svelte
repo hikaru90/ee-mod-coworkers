@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { AiAmounts } from './profile'
+  import { m } from '../m'
   import type { AiBilling } from 'eigen-sdk/official/ui'
   import { formatTokens } from 'eigen-sdk/official/ui'
   import { AI_USAGE_PERIODS, formatShown, periodLabel, shownAmount, type AiUsagePeriod } from 'eigen-sdk/official/ui'
@@ -35,12 +36,12 @@
 
 <div class="space-y-1" data-testid={testid}>
   <p class="text-xs text-muted-foreground">
-    <span class="font-medium text-foreground">AI usage</span> · {periodLabel(period, billing)}:
+    <span class="font-medium text-foreground">{m.coworkers_usage_title()}</span> · {periodLabel(period, billing)}:
     <span data-testid="{testid}-tokens">{formatTokens(tokens)}</span>
-    ({formatTokens(amounts?.promptTokens ?? 0)} in, {formatTokens(amounts?.completionTokens ?? 0)} out) ·
+    {m.coworkers_usage_in_out({ input: formatTokens(amounts?.promptTokens ?? 0), output: formatTokens(amounts?.completionTokens ?? 0) })} ·
     <span data-testid="{testid}-cost">{money}</span>
   </p>
-  <nav class="flex flex-wrap gap-1" aria-label="AI usage period" data-sveltekit-noscroll>
+  <nav class="flex flex-wrap gap-1" aria-label={m.coworkers_usage_period()} data-sveltekit-noscroll>
     {#each AI_USAGE_PERIODS as option (option.id)}
       {#if href}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller's href is already resolved -->

@@ -92,12 +92,12 @@
           canvas.width = AVATAR_SIZE
           canvas.height = AVATAR_SIZE
           const ctx = canvas.getContext('2d')
-          if (!ctx) return reject(new Error('This browser cannot draw the image.'))
+          if (!ctx) return reject(new Error(m.coworkers_avatar_cannot_draw()))
           ctx.imageSmoothingQuality = 'high'
           ctx.drawImage(img, sx, sy, side, side, 0, 0, AVATAR_SIZE, AVATAR_SIZE)
           canvas.toBlob(
             (blob) => {
-              if (!blob) return reject(new Error('The avatar image could not be created.'))
+              if (!blob) return reject(new Error(m.coworkers_avatar_not_created()))
               resolve(blob)
             },
             'image/png',
@@ -108,7 +108,7 @@
       }
       img.onerror = () => {
         URL.revokeObjectURL(sourceUrl)
-        reject(new Error(`This browser cannot open “${file.name}”.`))
+        reject(new Error(m.coworkers_avatar_cannot_open({ name: file.name })))
       }
       img.src = sourceUrl
     })
