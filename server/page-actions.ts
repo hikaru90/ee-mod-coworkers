@@ -1,6 +1,9 @@
 import { fail } from '@sveltejs/kit'
 import { pageActions, pageHost, toolErrorCode, toolErrorDetails } from 'eigen-sdk/official'
+import type { Locale } from 'eigen-sdk/official'
+import { coworkersMessages, type CoworkersMessageKey } from '../messages'
 import { isCoworkerError } from '../published/errors'
+import { inLocale } from './refusal'
 import type { CoworkerView, OrgChartEntry } from '../published/ports'
 
 /**
@@ -108,45 +111,46 @@ export function seatInput(form: FormData): Record<string, unknown> {
 }
 
 /** The form's names for the tools' input keys (a refused field is named the way the form shows it). */
-const FIELD_LABELS: Record<string, string> = {
-  name: 'the name',
-  title: 'the title',
-  lens: 'the lens',
-  accountabilities: 'the accountabilities (1 to 8, one per line)',
-  model_id: 'the model',
-  reports_to_user_id: 'who it reports to',
-  reports_to_user_ids: 'who it reports to',
-  avatar_preset: 'the avatar preset',
-  avatar_sha256: 'the uploaded avatar',
-  daily_cap_usd: 'the daily cap (dollars above 0, at most 1000)',
-  template_id: 'the template',
-  user_id: 'who this is for',
-  weekdays: 'the days (pick at least one)',
-  time: 'the time (HH:MM)',
-  time_zone: 'the time zone',
-  instruction: 'what to post (1 to 2000 characters)',
-  conversation_id: 'where it posts',
-  rhythm_id: 'which rhythm',
+const FIELD_LABELS: Record<string, CoworkersMessageKey> = {
+  name: 'coworkers_field_label_name',
+  title: 'coworkers_field_label_title',
+  lens: 'coworkers_field_label_lens',
+  accountabilities: 'coworkers_field_label_accountabilities',
+  model_id: 'coworkers_field_label_model_id',
+  reports_to_user_id: 'coworkers_field_label_reports_to',
+  reports_to_user_ids: 'coworkers_field_label_reports_to',
+  avatar_preset: 'coworkers_field_label_avatar_preset',
+  avatar_sha256: 'coworkers_field_label_avatar_sha256',
+  daily_cap_usd: 'coworkers_field_label_daily_cap_usd',
+  template_id: 'coworkers_field_label_template_id',
+  user_id: 'coworkers_field_label_user_id',
+  weekdays: 'coworkers_field_label_weekdays',
+  time: 'coworkers_field_label_time',
+  time_zone: 'coworkers_field_label_time_zone',
+  instruction: 'coworkers_field_label_instruction',
+  conversation_id: 'coworkers_field_label_conversation_id',
+  rhythm_id: 'coworkers_field_label_rhythm_id',
 }
 
-/** The service's own sentence for a refusal (who may, cycles, the pool, …); a field the schema refused, by name. */
-function plain(err: unknown): string {
-  if (isCoworkerError(err)) return err.message
-  if (err instanceof NotAMemberError) return 'You are not a member of this company.'
+/** The service's own sentence for a refusal (who may, cycles, the pool, …); a field the schema refused, by name. In the reader's language. */
+function plain(err: unknown, locale: Locale): string {
+  const t = (key: CoworkersMessageKey, params?: Record<string, string>) => coworkersMessages.t(key, locale, params)
+  if (isCoworkerError(err)) return (inLocale(err, locale) as Error).message
+  if (err instanceof NotAMemberError) return t('coworkers_err_not_member')
   const code = toolErrorCode(err)
   if (code !== null) {
-    if (code === 'permission_denied') return 'Only the owner or an admin can do this.'
+    if (code === 'permission_denied') return t('coworkers_err_admin_only')
     if (code === 'invalid_input') {
       const issues = toolErrorDetails(err)?.issues
       const first = Array.isArray(issues) ? (issues[0] as { path?: unknown } | undefined) : undefined
       const name = typeof first?.path === 'string' && first.path !== '' ? first.path.split('.')[0] : null
       return name
-        ? `Check ${FIELD_LABELS[name] ?? `the field “${name}”`}: it is not valid as entered.`
-        : 'Some of what was entered is not valid. Check it and try again.'
+        ? t('coworkers_err_check_field', { field: FIELD_LABELS[name] ? t(FIELD_LABELS[name]) : t('coworkers_field_label_other', { name }) })
+        : t('coworkers_err_check_entry')
     }
     return (err as Error).message
   }
-  return 'Something went wrong. Try again; if it keeps happening, copy the agent instructions and give them to your agent.'
+  return t('coworkers_err_went_wrong')
 }
 
 function status(err: unknown): number {
@@ -159,7 +163,7 @@ function status(err: unknown): number {
 
 export async function runAction<A extends string>(
   action: A,
-  ctx: { attempted: string; tool: string; input: unknown; userId?: string; log: string },
+  ctx: { attempted: string; tool: string; input: unknown; userId?: string; log: string; locale: Locale },
   run: () => Promise<unknown>,
 ) {
   const id = ctx.userId === undefined ? {} : { userId: ctx.userId }
@@ -177,7 +181,7 @@ export async function runAction<A extends string>(
         attempted: ctx.attempted,
         tool: ctx.tool,
         input: ctx.input,
-        plain,
+        plain: (e: unknown) => plain(e, ctx.locale),
         nextSteps: [
           isCoworkerError(err)
             ? `The co-workers service (modules/coworkers/server/service.ts) refused this with CoworkerError "${err.code}"; the sentence says why. Its rules (who may change what, no reporting cycles, pool models only) are intended.`

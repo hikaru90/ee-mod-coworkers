@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { CoworkerWeekday as Weekday, CoworkerWeeklySchedule as WeeklySchedule } from 'eigen-sdk/official'
 import { coworkersHost } from './host'
 import { CoworkerError, isAdminRole } from './service'
+import { refuse } from './refusal'
 
 /**
  * A co-worker's rhythms (plan/phase-ai-coworkers.md §2 "proactive too", C6):
@@ -114,7 +115,7 @@ const scheduleOf = (r: Pick<RhythmRow, 'weekdays' | 'time' | 'timeZone'>): Weekl
 
 function assertAdmin(actor: CoworkerActor): void {
   if (actor.kind === 'coworker' || !isAdminRole(actor.role)) {
-    throw new CoworkerError('forbidden', 'Only the owner or an admin manages an AI co-worker’s rhythms.')
+    throw refuse('forbidden', 'coworkers_err_rhythms_forbidden')
   }
 }
 
@@ -127,29 +128,29 @@ function schedule(s: { weekdays: readonly string[]; time: string; timeZone: stri
 
 function instructionOf(text: string): string {
   const v = text.trim()
-  if (!v || v.length > INSTRUCTION_MAX) throw new CoworkerError('invalid_input', `The instruction must be 1 to ${INSTRUCTION_MAX} characters.`)
+  if (!v || v.length > INSTRUCTION_MAX) throw refuse('invalid_input', 'coworkers_err_instruction_length', { max: INSTRUCTION_MAX })
   return v
 }
 
 async function workingCoworker(d: RhythmDeps, userId: string): Promise<CoworkerView> {
   const view = await d.coworkers.get(userId)
-  if (view.removedAt) throw new CoworkerError('removed', `The AI co-worker ${view.name} was removed; it has no rhythms any more.`)
+  if (view.removedAt) throw refuse('removed', 'coworkers_err_removed_no_rhythms', { name: view.name })
   return view
 }
 
 async function assertMayPost(d: RhythmDeps, view: CoworkerView, conversationId: string, actorId: string): Promise<void> {
   // The person setting it up must see where it posts: no posting into a conversation they cannot read.
   if ((await d.targets.titleFor(actorId, conversationId, view.id)) === null) {
-    throw new CoworkerError('not_found', 'No conversation with that id that you can see.')
+    throw refuse('not_found', 'coworkers_err_no_conversation')
   }
   if (!(await d.targets.coworkerMayPost(view.id, conversationId))) {
-    throw new CoworkerError('not_member', `${view.name} is not a member of that conversation. Add it to the channel first, then set up the rhythm.`)
+    throw refuse('not_member', 'coworkers_err_not_in_conversation', { name: view.name })
   }
 }
 
 async function requireRhythm(d: RhythmDeps, id: string): Promise<RhythmRow> {
   const r = await d.store.get(id)
-  if (!r) throw new CoworkerError('not_found', `No rhythm ${id}.`)
+  if (!r) throw refuse('not_found', 'coworkers_err_no_rhythm', { id })
   return r
 }
 
@@ -240,7 +241,7 @@ export async function updateRhythm(d: RhythmDeps, actor: CoworkerActor, input: U
   const r = await requireRhythm(d, input.id)
   const { id: _id, ...given } = input
   if (Object.values(given).every((v) => v === undefined)) {
-    throw new CoworkerError('invalid_input', 'Give at least one of weekdays, time, time zone, instruction, conversation or enabled to change.')
+    throw refuse('invalid_input', 'coworkers_err_rhythm_nothing')
   }
   const at = nowOf(d)
   const patch: RhythmPatch = { updatedAt: at }
@@ -266,7 +267,7 @@ export async function updateRhythm(d: RhythmDeps, actor: CoworkerActor, input: U
 export async function deleteRhythm(d: RhythmDeps, actor: CoworkerActor, id: string): Promise<{ id: string; deleted: true }> {
   assertAdmin(actor)
   await requireRhythm(d, id)
-  if (!(await d.store.delete(id))) throw new CoworkerError('not_found', `No rhythm ${id}.`)
+  if (!(await d.store.delete(id))) throw refuse('not_found', 'coworkers_err_no_rhythm', { id })
   return { id, deleted: true }
 }
 
@@ -289,7 +290,7 @@ export async function runRhythmNow(d: RhythmDeps, actor: CoworkerActor, id: stri
   assertAdmin(actor)
   const r = await requireRhythm(d, id)
   const view = await workingCoworker(d, r.coworkerUserId)
-  if (!view.enabled) throw new CoworkerError('invalid_input', `${view.name} is switched off; switch it on to run its rhythm.`)
+  if (!view.enabled) throw refuse('invalid_input', 'coworkers_err_switched_off', { name: view.name })
   d.ready()
   const at = nowOf(d)
   const run = await d.runs.enqueue(slotRun(r, at, `rhythm:${r.id}:now:${d.newId ? d.newId() : randomUUID()}`, actor.id))

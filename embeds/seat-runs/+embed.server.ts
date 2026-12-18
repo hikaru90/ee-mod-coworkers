@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit'
-import { pageHost } from 'eigen-sdk/official'
+import { pageHost, readerLocale } from 'eigen-sdk/official'
 import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
 import type { EventSubscriptionsView } from '../../published/ports'
 import { field, personRun, runAction, type PersonRunner } from '../../server/page-actions'
@@ -106,7 +106,7 @@ export const actions: Actions = {
     const input = { user_id: userId, event_kinds: form.getAll('event_kinds').map(String) }
     return runAction(
       'eventSubscriptions',
-      { attempted: 'Choosing which events an AI co-worker notices', tool: 'coworkers.event_subscriptions_set', input, userId, log: 'settings/org/[id]' },
+      { attempted: 'Choosing which events an AI co-worker notices', tool: 'coworkers.event_subscriptions_set', input, userId, log: 'settings/org/[id]', locale: await readerLocale({ request, locals }) },
       () => _seatRunsDeps.run(user, 'coworkers.event_subscriptions_set', input),
     )
   },
@@ -120,7 +120,7 @@ export const actions: Actions = {
     const input = { decision_id: field(form, 'decision_id'), choice: field(form, 'choice') }
     return runAction(
       'labelDecision',
-      { attempted: "Marking whether an event was an AI co-worker's to act on", tool: 'decisions.label', input, userId, log: 'settings/org/[id]' },
+      { attempted: "Marking whether an event was an AI co-worker's to act on", tool: 'decisions.label', input, userId, log: 'settings/org/[id]', locale: await readerLocale({ request, locals }) },
       () => _seatRunsDeps.run(user, 'decisions.label', input),
     )
   },

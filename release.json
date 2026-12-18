@@ -1,9 +1,17 @@
 {
   "id": "coworkers",
-  "version": "1.3.2",
-  "coreApi": "^1.4.0",
+  "version": "1.4.0",
+  "coreApi": "^1.12.0",
   "mounts": [
-    { "prefix": "/coworkers", "kind": "page" }
+    {
+      "prefix": "/coworkers",
+      "kind": "page"
+    }
   ],
-  "ports": ["coworkers.directory", "coworkers.tasks", "coworkers.presence", "coworkers.notices"]
+  "ports": [
+    "coworkers.directory",
+    "coworkers.tasks",
+    "coworkers.presence",
+    "coworkers.notices"
+  ]
 }

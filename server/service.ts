@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { refuse } from './refusal'
 import {
   coworkerAvatarPresetUrl,
   isCoworkerAvatarPresetId,
@@ -79,7 +80,7 @@ export type CoworkerActor = { id: string; role: MemberRole | null; kind: 'person
 
 function assertAdmin(actor: CoworkerActor): void {
   if (actor.kind === 'coworker' || !isAdminRole(actor.role)) {
-    throw new CoworkerError('forbidden', 'Only the owner or an admin can manage AI co-workers and the org chart.')
+    throw refuse('forbidden', 'coworkers_err_manage_forbidden')
   }
 }
 
@@ -143,7 +144,7 @@ function ancestorsOf(chart: Chart, userId: string): Set<string> {
     visiting.add(current)
     for (const next of positionManagers(chart.positions.get(current))) {
       if (visiting.has(next)) {
-        throw new CoworkerError('org_cycle', `The org chart has a reporting cycle through ${next}.`)
+        throw refuse('org_cycle', 'coworkers_err_chart_cycle', { id: next })
       }
       ancestors.add(next)
       if (!visited.has(next)) dfs(next, false)
@@ -158,7 +159,7 @@ function ancestorsOf(chart: Chart, userId: string): Set<string> {
 
 function ownerOf(chart: Chart): OrgMember {
   const owner = [...chart.members.values()].find((m) => m.role === 'owner')
-  if (!owner) throw new CoworkerError('no_owner', 'The company has no owner, so a co-worker has nobody to answer to.')
+  if (!owner) throw refuse('no_owner', 'coworkers_err_no_owner')
   return owner
 }
 
@@ -232,7 +233,7 @@ function coworkerView(
 async function viewOf(store: CoworkerStore, chart: Chart, userId: string): Promise<CoworkerView> {
   const profile = chart.profiles.get(userId)
   const user = profile ? (chart.members.get(userId) ?? (await store.coworkerUser(userId))) : null
-  if (!profile || !user) throw new CoworkerError('not_found', `No AI co-worker ${userId}.`)
+  if (!profile || !user) throw refuse('not_found', 'coworkers_err_no_coworker', { id: userId })
   return coworkerView(chart, profile, user)
 }
 
@@ -264,8 +265,8 @@ export async function getCoworker(store: CoworkerStore, userId: string): Promise
 export async function accountableHumansFor(store: CoworkerStore, coworkerUserId: string): Promise<AccountableHuman[]> {
   const chart = await loadChart(store)
   const profile = chart.profiles.get(coworkerUserId)
-  if (!profile) throw new CoworkerError('not_found', `No AI co-worker ${coworkerUserId}.`)
-  if (profile.removedAt) throw new CoworkerError('removed', `The AI co-worker ${coworkerUserId} was removed.`)
+  if (!profile) throw refuse('not_found', 'coworkers_err_no_coworker', { id: coworkerUserId })
+  if (profile.removedAt) throw refuse('removed', 'coworkers_err_removed', { id: coworkerUserId })
   return accountableHumansIn(chart, coworkerUserId)
 }
 
@@ -305,19 +306,19 @@ export async function orgChart(store: CoworkerStore): Promise<{ people: OrgChart
 
 // --- validation --------------------------------------------------------------
 
-function cleanText(value: string, what: string, max: number): string {
+function cleanText(value: string, what: 'title' | 'name' | 'lens', max: number): string {
   const v = value.trim()
-  if (!v || v.length > max) throw new CoworkerError('invalid_input', `${what} must be 1 to ${max} characters.`)
+  if (!v || v.length > max) throw refuse('invalid_input', `coworkers_err_${what}_length`, { max })
   return v
 }
 
 function cleanAccountabilities(values: string[], min: number): string[] {
   const out = values.map((v) => v.trim()).filter((v) => v.length > 0)
   if (out.length < min || out.length > ACCOUNTABILITIES_MAX) {
-    throw new CoworkerError('invalid_input', `Give ${min} to ${ACCOUNTABILITIES_MAX} accountabilities.`)
+    throw refuse('invalid_input', 'coworkers_err_accountabilities_count', { min, max: ACCOUNTABILITIES_MAX })
   }
   for (const a of out) {
-    if (a.length > ACCOUNTABILITY_MAX) throw new CoworkerError('invalid_input', `An accountability is at most ${ACCOUNTABILITY_MAX} characters.`)
+    if (a.length > ACCOUNTABILITY_MAX) throw refuse('invalid_input', 'coworkers_err_accountability_length', { max: ACCOUNTABILITY_MAX })
   }
   return out
 }
@@ -332,7 +333,7 @@ function chatModel(modelId: string): string {
 
 function dailyCap(value: number): number {
   if (!Number.isFinite(value) || value <= 0 || value > DAILY_CAP_MAX_USD) {
-    throw new CoworkerError('invalid_input', `The daily cap must be more than $0 and at most $${DAILY_CAP_MAX_USD}.`)
+    throw refuse('invalid_input', 'coworkers_err_daily_cap', { max: DAILY_CAP_MAX_USD })
   }
   return value
 }
@@ -342,7 +343,7 @@ function normalizeManagerIds(ids: readonly string[]): string[] {
   const out: string[] = []
   for (const raw of ids) {
     const id = raw.trim()
-    if (!id) throw new CoworkerError('invalid_input', 'Manager user id cannot be empty.')
+    if (!id) throw refuse('invalid_input', 'coworkers_err_manager_empty')
     if (seen.has(id)) continue
     seen.add(id)
     out.push(id)
@@ -365,22 +366,22 @@ async function resolveAvatar(
   const { avatarPreset, avatarSha256 } = input
   if (avatarPreset === undefined && avatarSha256 === undefined) return undefined
   if (avatarPreset != null && avatarSha256 != null) {
-    throw new CoworkerError('invalid_input', 'Choose either an avatar preset or an uploaded avatar, not both.')
+    throw refuse('invalid_input', 'coworkers_err_avatar_both')
   }
   if (avatarPreset !== undefined && avatarPreset !== null) {
     if (!isCoworkerAvatarPresetId(avatarPreset)) {
-      throw new CoworkerError('invalid_input', `Unknown co-worker avatar preset "${avatarPreset}".`)
+      throw refuse('invalid_input', 'coworkers_err_avatar_preset', { preset: avatarPreset })
     }
     return { image: coworkerAvatarPresetUrl(avatarPreset), avatarSha256: null }
   }
   if (avatarSha256 !== undefined && avatarSha256 !== null) {
     const sha = avatarSha256.trim().toLowerCase()
     if (!isAvatarSha(sha)) {
-      throw new CoworkerError('invalid_input', 'The uploaded avatar id must be a 64-character SHA-256 hex digest.')
+      throw refuse('invalid_input', 'coworkers_err_avatar_sha')
     }
     const exists = deps.avatarExists ? await deps.avatarExists(sha) : false
     if (!exists) {
-      throw new CoworkerError('invalid_input', `Uploaded avatar ${sha} does not exist. Upload it first.`)
+      throw refuse('invalid_input', 'coworkers_err_avatar_missing', { sha })
     }
     return { image: avatarUrl(sha), avatarSha256: sha }
   }
@@ -390,10 +391,10 @@ async function resolveAvatar(
 /** Refuses self-reporting, unknown managers and any change that would close a reporting cycle. */
 function assertManagers(chart: Chart, userId: string, managerIds: readonly string[]): void {
   for (const managerId of managerIds) {
-    if (managerId === userId) throw new CoworkerError('org_cycle', 'Nobody can report to themselves.')
-    if (!chart.members.has(managerId)) throw new CoworkerError('not_found', `No member ${managerId} to report to.`)
+    if (managerId === userId) throw refuse('org_cycle', 'coworkers_err_self_report')
+    if (!chart.members.has(managerId)) throw refuse('not_found', 'coworkers_err_no_manager', { id: managerId })
     if (ancestorsOf(chart, managerId).has(userId)) {
-      throw new CoworkerError('org_cycle', `That would make a reporting cycle: ${managerId} already reports, through the chain, to ${userId}.`)
+      throw refuse('org_cycle', 'coworkers_err_would_cycle', { manager: managerId, id: userId })
     }
   }
 }
@@ -417,13 +418,13 @@ export type CreateCoworkerInput = {
 function fromTemplate(input: CreateCoworkerInput): CoworkerTemplate | undefined {
   if (input.templateId === undefined) return undefined
   const t = coworkerTemplate(input.templateId)
-  if (!t) throw new CoworkerError('invalid_input', `No co-worker template "${input.templateId}" (see coworkers.templates).`)
+  if (!t) throw refuse('invalid_input', 'coworkers_err_no_template', { id: input.templateId })
   return t
 }
 
-function required<T>(value: T | undefined, what: string): T {
+function required<T>(value: T | undefined, what: 'title' | 'lens' | 'accountabilities' | 'model' | 'cap'): T {
   if (value === undefined) {
-    throw new CoworkerError('invalid_input', `Give ${what}, or start from a template (template_id, see coworkers.templates).`)
+    throw refuse('invalid_input', `coworkers_err_give_${what}`)
   }
   return value
 }
@@ -434,19 +435,19 @@ async function freeSlug(store: CoworkerStore, name: string): Promise<string> {
     const slug = n === 1 ? base : `${base}-${n}`
     if (!(await store.slugTaken(slug))) return slug
   }
-  throw new CoworkerError('invalid_input', `Too many co-workers are called ${name}.`)
+  throw refuse('invalid_input', 'coworkers_err_name_taken', { name })
 }
 
 /** Creates the co-worker: user row (kind coworker, member, no sign-in) + role card + seat in the org chart, in one transaction. */
 export async function createCoworker(actor: CoworkerActor, input: CreateCoworkerInput, deps: CoworkerDeps): Promise<CoworkerView> {
   assertAdmin(actor)
   const template = fromTemplate(input)
-  const title = cleanText(required(input.title ?? template?.title, 'a title'), 'The title', TITLE_MAX)
-  const name = cleanText(input.name ?? title, 'The name', NAME_MAX)
-  const lens = cleanText(required(input.lens ?? template?.lens, 'a lens (the role prompt)'), 'The lens', LENS_MAX)
+  const title = cleanText(required(input.title ?? template?.title, 'title'), 'title', TITLE_MAX)
+  const name = cleanText(input.name ?? title, 'name', NAME_MAX)
+  const lens = cleanText(required(input.lens ?? template?.lens, 'lens'), 'lens', LENS_MAX)
   const accountabilities = cleanAccountabilities(required(input.accountabilities ?? template?.accountabilities, 'accountabilities'), 1)
-  const modelId = chatModel(required(input.modelId ?? template?.suggestedModelId, 'a model (model_id)'))
-  const capUsd = dailyCap(required(input.dailyCapUsd ?? template?.suggestedDailyCapUsd, 'a daily cap (daily_cap_usd)'))
+  const modelId = chatModel(required(input.modelId ?? template?.suggestedModelId, 'model'))
+  const capUsd = dailyCap(required(input.dailyCapUsd ?? template?.suggestedDailyCapUsd, 'cap'))
   const avatar = (await resolveAvatar(input, deps)) ?? { image: null, avatarSha256: null }
   const reportsToUserIds = resolveManagersInput(input) ?? []
   const now = deps.now?.() ?? new Date()
@@ -501,8 +502,8 @@ export type UpdateCoworkerInput = {
 
 async function liveProfile(chart: Chart, userId: string): Promise<CoworkerProfileRow> {
   const profile = chart.profiles.get(userId)
-  if (!profile) throw new CoworkerError('not_found', `No AI co-worker ${userId}.`)
-  if (profile.removedAt) throw new CoworkerError('removed', `The AI co-worker ${userId} was removed; it can't be changed.`)
+  if (!profile) throw refuse('not_found', 'coworkers_err_no_coworker', { id: userId })
+  if (profile.removedAt) throw refuse('removed', 'coworkers_err_removed_unchangeable', { id: userId })
   return profile
 }
 
@@ -517,9 +518,9 @@ export async function updateCoworker(actor: CoworkerActor, input: UpdateCoworker
     await liveProfile(chart, input.userId)
     const position = chart.positions.get(input.userId)
     const patch: CoworkerPatch = { profile: { updatedAt: now } }
-    if (input.name !== undefined) patch.name = cleanText(input.name, 'The name', NAME_MAX)
+    if (input.name !== undefined) patch.name = cleanText(input.name, 'name', NAME_MAX)
     if (avatar !== undefined) patch.avatar = avatar
-    if (input.lens !== undefined) patch.profile!.lens = cleanText(input.lens, 'The lens', LENS_MAX)
+    if (input.lens !== undefined) patch.profile!.lens = cleanText(input.lens, 'lens', LENS_MAX)
     if (input.modelId !== undefined) patch.profile!.modelId = chatModel(input.modelId)
     if (input.dailyCapUsd !== undefined) patch.profile!.dailyCapUsd = dailyCap(input.dailyCapUsd)
     if (input.title !== undefined || input.accountabilities !== undefined || nextManagers !== undefined) {
@@ -527,7 +528,7 @@ export async function updateCoworker(actor: CoworkerActor, input: UpdateCoworker
       const reportsToUserIds = nextManagers ?? positionManagers(position)
       patch.position = {
         userId: input.userId,
-        title: input.title === undefined ? (position?.title ?? null) : cleanText(input.title, 'The title', TITLE_MAX),
+        title: input.title === undefined ? (position?.title ?? null) : cleanText(input.title, 'title', TITLE_MAX),
         accountabilities:
           input.accountabilities === undefined ? (position?.accountabilities ?? []) : cleanAccountabilities(input.accountabilities, 1),
         reportsToUserId: reportsToUserIds[0] ?? null,
@@ -587,20 +588,20 @@ export type SetOrgPositionInput = {
 /** Sets a seat in the org chart. An admin sets anyone's; a member only their own title and accountabilities. */
 export async function setOrgPosition(actor: CoworkerActor, input: SetOrgPositionInput, deps: CoworkerDeps): Promise<OrgChartEntry> {
   if (actor.kind === 'coworker') {
-    throw new CoworkerError('forbidden', 'A co-worker’s seat in the org chart is set by the owner or an admin.')
+    throw refuse('forbidden', 'coworkers_err_seat_by_admin')
   }
   const admin = isAdminRole(actor.role)
   if (!admin) {
-    if (input.userId !== actor.id) throw new CoworkerError('forbidden', 'You can only change your own title and accountabilities.')
+    if (input.userId !== actor.id) throw refuse('forbidden', 'coworkers_err_own_seat_only')
     if (input.reportsToUserId !== undefined || input.reportsToUserIds !== undefined) {
-      throw new CoworkerError('forbidden', 'Only the owner or an admin decides who reports to whom.')
+      throw refuse('forbidden', 'coworkers_err_reporting_by_admin')
     }
   }
   const nextManagers = resolveManagersInput(input)
   const now = deps.now?.() ?? new Date()
   return deps.store.transaction(async (store) => {
     const chart = await loadChart(store)
-    if (!chart.members.has(input.userId)) throw new CoworkerError('not_found', `No member ${input.userId}.`)
+    if (!chart.members.has(input.userId)) throw refuse('not_found', 'coworkers_err_no_member', { id: input.userId })
     const current = chart.positions.get(input.userId)
     if (nextManagers !== undefined) assertManagers(chart, input.userId, nextManagers)
     const reportsToUserIds = nextManagers ?? positionManagers(current)
@@ -610,8 +611,8 @@ export async function setOrgPosition(actor: CoworkerActor, input: SetOrgPosition
         ? (current?.title ?? null)
         : input.title === null
           ? null
-          : cleanText(input.title, 'The title', TITLE_MAX)
-    if (isCoworker && title === null) throw new CoworkerError('invalid_input', 'A co-worker always has a title.')
+          : cleanText(input.title, 'title', TITLE_MAX)
+    if (isCoworker && title === null) throw refuse('invalid_input', 'coworkers_err_title_required')
     await store.upsertPosition({
       userId: input.userId,
       title,
@@ -625,7 +626,7 @@ export async function setOrgPosition(actor: CoworkerActor, input: SetOrgPosition
       updatedBy: actor.id,
     })
     const entry = (await orgChart(store)).people.find((p) => p.id === input.userId)
-    if (!entry) throw new CoworkerError('not_found', `No member ${input.userId}.`)
+    if (!entry) throw refuse('not_found', 'coworkers_err_no_member', { id: input.userId })
     return entry
   })
 }

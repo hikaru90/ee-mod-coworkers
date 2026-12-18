@@ -10,6 +10,8 @@ import {
   agentRuntimeOf,
   avatarUrl,
   toolError,
+  toolLocale,
+  type Locale,
   type CoworkerAvatarStage as AvatarStage,
   type ModuleAiSource as SlotSource,
   type ToolContext,
@@ -17,6 +19,8 @@ import {
   type ToolPrincipal,
 } from 'eigen-sdk/official'
 import { coworkersContext } from './context'
+import { coworkersMessages } from './messages'
+import { inLocale } from './server/refusal'
 import {
   COWORKER_EVENT_KINDS,
   COWORKER_EVENT_OUTCOMES,
@@ -337,11 +341,11 @@ const liveAiSource = async (): Promise<SlotSource> => runtime().aiSource()
  * pool's chat pick (DeepSeek). A model_id given there is refused, loud, never silently dropped.
  * A new co-worker stores the pool's chat pick, which applies once the company runs on its own key.
  */
-function eigenInferenceModelRefusal(modelId: string | undefined): Error | null {
+function eigenInferenceModelRefusal(modelId: string | undefined, locale: Locale): Error | null {
   if (modelId === undefined) return null
   return toolError(
     'invalid_input',
-    "This company runs on eigenInference, which picks the co-workers' model itself; leave model_id out. A co-worker's model can be picked only on the company's own key (Settings → AI).",
+    coworkersMessages.t('coworkers_err_eigeninference_model', locale),
   )
 }
 
@@ -372,7 +376,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
   const service = () => import('./server/service')
   const rhythmService = () => import('./server/rhythms')
   const noticeService = () => import('./server/notices')
-  return [
+  const tools: ToolDescriptor[] = [
     {
       name: 'coworkers.templates',
       module: COWORKERS_MODULE_ID,
@@ -430,7 +434,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       handler: async (ctx, input) => {
         const i = createInput.parse(input)
         const onEigenInference = (await aiSource()) === 'eigeninference'
-        const refusal = onEigenInference ? eigenInferenceModelRefusal(i.model_id) : null
+        const refusal = onEigenInference ? eigenInferenceModelRefusal(i.model_id, await toolLocale(ctx)) : null
         if (refusal) throw refusal
         return presented(ctx, announced(
           (await service()).createCoworker(
@@ -466,7 +470,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       permission: { roles: ADMIN_ROLES },
       handler: async (_ctx, input) => {
         const i = avatarUploadInput.parse(input)
-        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(i.image_base64)) throw toolError('invalid_input', 'image_base64 is not base64.')
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(i.image_base64)) throw toolError('invalid_input', coworkersMessages.t('coworkers_err_not_base64', await toolLocale(_ctx)))
         const staged = await runtime().avatars.stage(new Uint8Array(Buffer.from(i.image_base64, 'base64')), i.mime, await avatarStore())
         if (!staged.ok) throw toolError('invalid_input', staged.error)
         return { sha256: staged.sha256, image: avatarUrl(staged.sha256) }
@@ -485,7 +489,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       permission: { roles: ADMIN_ROLES },
       handler: async (ctx, input) => {
         const i = updateInput.parse(input)
-        const refusal = (await aiSource()) === 'eigeninference' ? eigenInferenceModelRefusal(i.model_id) : null
+        const refusal = (await aiSource()) === 'eigeninference' ? eigenInferenceModelRefusal(i.model_id, await toolLocale(ctx)) : null
         if (refusal) throw refusal
         return presented(ctx, announced(
           (await service()).updateCoworker(
@@ -767,4 +771,16 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       },
     },
   ]
+  // A refusal a person reads is said in the caller's language (a person: theirs; an agent or the CLI: the company's).
+  return tools.map((t) => ({
+    ...t,
+    handler: async (ctx: ToolContext, input: unknown) => {
+      try {
+        return await t.handler(ctx, input)
+      } catch (err) {
+        throw inLocale(err, await toolLocale(ctx))
+      }
+    },
+  }))
 }
+

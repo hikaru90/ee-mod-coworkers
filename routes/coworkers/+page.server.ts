@@ -2,14 +2,13 @@ import type { RhythmTarget, RhythmView } from '../../server/rhythms'
 import type { CoworkerView } from '../../server/service'
 import type { CoworkerTemplate } from '../../server/templates'
 import { error, redirect } from '@sveltejs/kit'
-import { pageHost, timeOf } from 'eigen-sdk/official'
+import { pageHost, readerLocale, timeOf } from 'eigen-sdk/official'
 import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
 import { coworkersContext } from '../../context'
+import { coworkersMessages } from '../../messages'
 import type { ChatModelOption } from '../../published/model-family'
 import { liveCoworkerModelOptions } from '../../server/model-options'
 import { cardInput, field, loadOrgPeople, personRun, runAction, seatInput, type PersonRunner } from '../../server/page-actions'
-
-const REASON = 'Only the owner or an admin manages the AI co-workers.'
 
 /** Overridable in tests. */
 export const _coworkersPageDeps: {
@@ -27,11 +26,11 @@ export const _coworkersPageDeps: {
 }
 
 /** Route guard (coworkers.manage = owner or admin): signed out → /login; otherwise 403 with the reason. */
-async function requireManager(locals: { user?: { id: string } | null }): Promise<{ user: { id: string } }> {
-  const user = locals.user
+async function requireManager(event: { request: Request; locals: { user?: { id: string } | null } }): Promise<{ user: { id: string } }> {
+  const user = event.locals.user
   if (!user) throw redirect(302, '/login')
   const role = await _coworkersPageDeps.role(user.id)
-  if (role !== 'owner' && role !== 'admin') error(403, REASON)
+  if (role !== 'owner' && role !== 'admin') error(403, coworkersMessages.t('coworkers_err_page_forbidden', await readerLocale(event)))
   return { user }
 }
 
@@ -175,13 +174,13 @@ function inputFor(action: ManageAction, form: FormData): Record<string, unknown>
 
 function manage(action: ManageAction) {
   return async (event: Parameters<Actions[string]>[0]) => {
-    const { user } = await requireManager(event.locals)
+    const { user } = await requireManager(event)
     const form = await event.request.formData()
     const input = inputFor(action, form)
     const userId = action === 'create' ? undefined : field(form, 'user_id')
     return runAction(
       action,
-      { attempted: ATTEMPTED[action], tool: TOOL[action], input, userId, log: 'coworkers' },
+      { attempted: ATTEMPTED[action], tool: TOOL[action], input, userId, log: 'coworkers', locale: await readerLocale(event) },
       () => _coworkersPageDeps.run(user, TOOL[action], input),
     )
   }
@@ -202,6 +201,7 @@ export const actions = {
         input,
         userId,
         log: 'coworkers',
+        locale: await readerLocale({ request, locals }),
       },
       () => _coworkersPageDeps.run(user, 'org.set_position', input),
     )

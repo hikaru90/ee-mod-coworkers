@@ -2,7 +2,8 @@ import type { EventObservationStore, EventSubscriptionStore } from './events'
 import type { CoworkerActor, CoworkerView } from './service'
 import type { EventSubscriptionsView } from '../published/ports'
 import { COWORKER_EVENT_KINDS, type CoworkerEventKind } from './events'
-import { CoworkerError, isAdminRole } from './service'
+import { isAdminRole } from './service'
+import { refuse } from './refusal'
 
 export type { EventSubscriptionsView } from '../published/ports'
 
@@ -37,12 +38,12 @@ export async function setEventSubscriptions(
   input: { userId: string; kinds: readonly CoworkerEventKind[] },
 ): Promise<EventSubscriptionsView> {
   if (actor.kind === 'coworker' || !isAdminRole(actor.role)) {
-    throw new CoworkerError('forbidden', 'Only the owner or an admin chooses which events an AI co-worker notices.')
+    throw refuse('forbidden', 'coworkers_err_events_forbidden')
   }
   const view = await d.coworkers.get(input.userId)
-  if (view.removedAt) throw new CoworkerError('removed', `${view.name} was removed; it notices nothing.`)
+  if (view.removedAt) throw refuse('removed', 'coworkers_err_removed_no_events', { name: view.name })
   for (const k of input.kinds) {
-    if (!(COWORKER_EVENT_KINDS as readonly string[]).includes(k)) throw new CoworkerError('invalid_input', `“${k}” is not an event kind (${COWORKER_EVENT_KINDS.join(', ')}).`)
+    if (!(COWORKER_EVENT_KINDS as readonly string[]).includes(k)) throw refuse('invalid_input', 'coworkers_err_event_kind', { kind: k, kinds: COWORKER_EVENT_KINDS.join(', ') })
   }
   await d.subscriptions.set(input.userId, input.kinds, actor.id, (d.now ?? (() => new Date()))())
   return getEventSubscriptions(d, input.userId)

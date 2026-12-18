@@ -1,9 +1,10 @@
 import type { CoworkerRunStore } from './run-store'
 import type { CoworkerNotice } from '../published/ports'
 import { runEntry } from './run-log'
+import { refuse } from './refusal'
 
 export type { CoworkerNotice } from '../published/ports'
-import { CoworkerError } from './service'
+
 
 /**
  * "Needs you" for proactive work (plan/phase-ai-coworkers.md §3 "proactive
@@ -49,7 +50,7 @@ export async function needsYouNotices(d: NoticeDeps, userId: string): Promise<Co
 /** The person acknowledged a notice ("Got it"). */
 export async function markNoticeSeen(d: NoticeDeps, userId: string, runId: string): Promise<{ runId: string; seen: true }> {
   if (!(await d.runs.markNoticeSeen(runId, userId, d.now ? d.now() : new Date()))) {
-    throw new CoworkerError('not_found', `You have nothing from this co-worker run (${runId}) in your Needs you.`)
+    throw refuse('not_found', 'coworkers_err_no_notice', { id: runId })
   }
   return { runId, seen: true }
 }
