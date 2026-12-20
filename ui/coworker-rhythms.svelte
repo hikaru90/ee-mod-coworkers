@@ -155,20 +155,19 @@
               <form method="post" action="?/rhythmRunNow" use:enhance>
                 <input type="hidden" name="user_id" value={coworkerId} />
                 <input type="hidden" name="rhythm_id" value={r.id} />
-                <Button type="submit" variant="outline" size="sm" data-testid="rhythm-run-now">{m.coworkers_rhythm_run_now()}</Button>
+                <Button type="submit" variant="outline" data-testid="rhythm-run-now">{m.coworkers_rhythm_run_now()}</Button>
               </form>
               <form method="post" action="?/rhythmUpdate" use:enhance>
                 <input type="hidden" name="user_id" value={coworkerId} />
                 <input type="hidden" name="rhythm_id" value={r.id} />
                 <input type="hidden" name="enabled" value={r.enabled ? 'false' : 'true'} />
-                <Button type="submit" variant="outline" size="sm" data-testid="rhythm-toggle"
+                <Button type="submit" variant="outline" data-testid="rhythm-toggle"
                   >{r.enabled ? m.coworkers_rhythm_pause() : m.coworkers_rhythm_resume()}</Button
                 >
               </form>
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 aria-expanded={editing === r.id}
                 data-testid="rhythm-edit"
                 onclick={() => (editing = editing === r.id ? null : r.id)}>{m.coworkers_edit()}</Button
@@ -177,11 +176,11 @@
                 <form method="post" action="?/rhythmDelete" use:enhance class="flex items-center gap-1.5">
                   <input type="hidden" name="user_id" value={coworkerId} />
                   <input type="hidden" name="rhythm_id" value={r.id} />
-                  <Button type="submit" variant="destructive" size="sm" data-testid="rhythm-delete-confirm">{m.coworkers_rhythm_delete_confirm()}</Button>
-                  <Button type="button" variant="ghost" size="sm" onclick={() => (confirmingDelete = null)}>{m.coworkers_cancel()}</Button>
+                  <Button type="submit" variant="destructive" data-testid="rhythm-delete-confirm">{m.coworkers_rhythm_delete_confirm()}</Button>
+                  <Button type="button" variant="ghost" onclick={() => (confirmingDelete = null)}>{m.coworkers_cancel()}</Button>
                 </form>
               {:else}
-                <Button type="button" variant="ghost" size="sm" data-testid="rhythm-delete" onclick={() => (confirmingDelete = r.id)}
+                <Button type="button" variant="ghost" data-testid="rhythm-delete" onclick={() => (confirmingDelete = r.id)}
                   >{m.coworkers_rhythm_delete()}</Button
                 >
               {/if}
@@ -203,8 +202,8 @@
               <input type="hidden" name="rhythm_id" value={r.id} />
               {@render fields(`rhythm-${r.id}`, r)}
               <div class="flex gap-2">
-                <Button type="submit" size="sm" data-testid="rhythm-save">{m.coworkers_rhythm_save()}</Button>
-                <Button type="button" variant="ghost" size="sm" onclick={() => (editing = null)}>{m.coworkers_cancel()}</Button>
+                <Button type="submit" data-testid="rhythm-save">{m.coworkers_rhythm_save()}</Button>
+                <Button type="button" variant="ghost" onclick={() => (editing = null)}>{m.coworkers_cancel()}</Button>
               </div>
             </form>
           {/if}
@@ -231,13 +230,13 @@
         <input type="hidden" name="user_id" value={coworkerId} />
         {@render fields(`rhythm-new-${coworkerId}`, null)}
         <div class="flex gap-2">
-          <Button type="submit" size="sm" data-testid="rhythm-create">{m.coworkers_rhythm_save()}</Button>
-          <Button type="button" variant="ghost" size="sm" onclick={() => (adding = false)}>{m.coworkers_cancel()}</Button>
+          <Button type="submit" data-testid="rhythm-create">{m.coworkers_rhythm_save()}</Button>
+          <Button type="button" variant="ghost" onclick={() => (adding = false)}>{m.coworkers_cancel()}</Button>
         </div>
       </form>
     {/if}
   {:else}
-    <Button type="button" variant="outline" size="sm" data-testid="rhythm-add" onclick={() => (adding = true)}
+    <Button type="button" variant="outline" data-testid="rhythm-add" onclick={() => (adding = true)}
       >{m.coworkers_rhythm_add()}<span class="sr-only">: {coworkerName}</span></Button
     >
   {/if}

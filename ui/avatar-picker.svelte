@@ -174,7 +174,6 @@
       <Button
         type="button"
         variant="outline"
-        size="sm"
         disabled={uploading}
         onclick={() => fileInput?.click()}
         data-testid="{idPrefix}-avatar-upload"
@@ -191,7 +190,6 @@
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           disabled={uploading}
           onclick={clearSelection}
           data-testid="{idPrefix}-avatar-clear"

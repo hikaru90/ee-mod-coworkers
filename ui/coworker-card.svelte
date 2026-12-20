@@ -130,7 +130,6 @@
       <Button
         type="button"
         variant="outline"
-        size="sm"
         aria-expanded={editing}
         aria-controls="coworker-edit-{c.id}"
         data-testid="coworker-edit"
@@ -138,20 +137,20 @@
       >
       <form method="post" action={c.enabled ? '?/disable' : '?/enable'} use:enhance>
         <input type="hidden" name="user_id" value={c.id} />
-        <Button type="submit" variant="outline" size="sm" data-testid="coworker-toggle"
+        <Button type="submit" variant="outline" data-testid="coworker-toggle"
           >{c.enabled ? m.coworkers_switch_off() : m.coworkers_switch_on()}<span class="sr-only">: {c.name}</span></Button
         >
       </form>
       {#if confirmingRemove}
         <form method="post" action="?/remove" use:enhance class="flex items-center gap-2">
           <input type="hidden" name="user_id" value={c.id} />
-          <Button type="submit" variant="destructive" size="sm" data-testid="coworker-remove-confirm"
+          <Button type="submit" variant="destructive" data-testid="coworker-remove-confirm"
             >{m.coworkers_remove_confirm({ name: c.name })}</Button
           >
-          <Button type="button" variant="ghost" size="sm" onclick={() => (confirmingRemove = false)}>{m.coworkers_cancel()}</Button>
+          <Button type="button" variant="ghost" onclick={() => (confirmingRemove = false)}>{m.coworkers_cancel()}</Button>
         </form>
       {:else}
-        <Button type="button" variant="ghost" size="sm" data-testid="coworker-remove" onclick={() => (confirmingRemove = true)}
+        <Button type="button" variant="ghost" data-testid="coworker-remove" onclick={() => (confirmingRemove = true)}
           >{m.coworkers_remove()}<span class="sr-only">: {c.name}</span></Button
         >
       {/if}
@@ -174,8 +173,8 @@
       <input type="hidden" name="user_id" value={c.id} />
       <CoworkerFields idPrefix="coworker-{c.id}" bind:card {models} {seats} selfId={c.id} currentImage={c.image ?? null} />
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" data-testid="coworker-save">{m.coworkers_save()}</Button>
-        <Button type="button" variant="ghost" size="sm" onclick={() => (editing = false)}>{m.coworkers_cancel()}</Button>
+        <Button type="submit" data-testid="coworker-save">{m.coworkers_save()}</Button>
+        <Button type="button" variant="ghost" onclick={() => (editing = false)}>{m.coworkers_cancel()}</Button>
       </div>
     </form>
   {/if}

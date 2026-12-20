@@ -48,7 +48,7 @@
       <input type="checkbox" name="event_kinds" value="channel_message" checked={noticing} class="size-4" data-testid="pickup-notice" />
       {m.coworkers_pickup_notice()}
     </label>
-    <Button type="submit" variant="outline" size="sm" data-testid="pickup-save">{m.coworkers_pickup_save()}</Button>
+    <Button type="submit" variant="outline" data-testid="pickup-save">{m.coworkers_pickup_save()}</Button>
   </form>
   <ActionFeedback feedback={subscriptionFeedback} testid="pickup-save-feedback" />
 
@@ -110,7 +110,6 @@
                   <Button
                     type="submit"
                     variant={it.humanChoice === choice ? 'secondary' : 'ghost'}
-                    size="sm"
                     aria-pressed={it.humanChoice === choice}
                     data-testid="pickup-label-{choice}">{choice === 'yes' ? m.coworkers_pickup_label_yes() : m.coworkers_pickup_label_no()}</Button
                   >
