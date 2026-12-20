@@ -1,6 +1,6 @@
 {
   "id": "coworkers",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "coreApi": "^1.12.0",
   "mounts": [
     {
