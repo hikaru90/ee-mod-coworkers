@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AiAmounts } from './profile'
   import type { SubmitFunction } from '@sveltejs/kit'
-  import { enhance } from 'eigen-sdk/official/ui'
+  import { enhance, Heading } from 'eigen-sdk/official/ui'
   import { resolve } from 'eigen-sdk/official/ui'
   import type { AiBilling } from 'eigen-sdk/official/ui'
   import type { AiUsagePeriod } from 'eigen-sdk/official/ui'
@@ -98,9 +98,9 @@
 
 <li id="coworker-{c.id}" class="rounded-lg border border-border bg-card p-4" data-testid="coworker-card" data-id={c.id} data-enabled={c.enabled}>
   <div class="flex flex-wrap items-start gap-3">
-    <UserAvatar name={c.name} image={c.image ?? null} size="md" />
+    <UserAvatar name={c.name} image={c.image ?? null} size="default" />
     <div class="min-w-0 flex-1 space-y-0.5">
-      <h3 class="flex flex-wrap items-center gap-2 text-sm font-semibold">
+      <Heading level={3} class="flex-wrap">
         <a
           href={resolve('/(nucleus)/settings/org/[id]', { id: c.id })}
           class="rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring"
@@ -110,7 +110,7 @@
         <span class="text-xs font-normal text-muted-foreground" data-testid="coworker-status"
           >{c.enabled ? m.coworkers_on() : m.coworkers_off()}</span
         >
-      </h3>
+      </Heading>
       <p class="text-sm text-muted-foreground">{c.title ?? ''}</p>
       <p class="text-xs text-muted-foreground">
         {shownModel(c.modelLabel) ? modelName(c.modelLabel) : m.coworkers_runs_on_eigeninference()} · {m.coworkers_daily_cap_value({ amount: c.dailyCapUsd.toFixed(2) })} ·

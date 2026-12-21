@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { CoworkerProfilePayload } from './profile'
   import { onMount } from 'svelte'
-  import { resolve } from 'eigen-sdk/official/ui'
+  import { resolve, Heading } from 'eigen-sdk/official/ui'
   import type { AiUsagePeriod } from 'eigen-sdk/official/ui'
   import { ErrorNotice } from 'eigen-sdk/official/ui'
   import { Dialog } from 'eigen-sdk/official/ui'
@@ -62,7 +62,7 @@
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-2">
         {#if c}
-          <UserAvatar name={c.name} image={c.image} size="md" />
+          <UserAvatar name={c.name} image={c.image} size="default" />
           <span data-testid="coworker-profile-name">{c.name}</span>
           <AiMark />
           <span class="text-xs font-normal text-muted-foreground">{c.enabled ? m.coworkers_on() : m.coworkers_off()}</span>
@@ -82,14 +82,14 @@
         <MentionHandle handle={c.slug} />
         {#if c.accountabilities.length > 0}
           <div>
-            <h3 class="text-xs font-semibold text-muted-foreground">{m.org_field_accountabilities()}</h3>
+            <Heading level={3} class="text-muted-foreground">{m.org_field_accountabilities()}</Heading>
             <ul class="list-disc pl-5" data-testid="coworker-profile-accountabilities">
               {#each c.accountabilities as a (a)}<li>{a}</li>{/each}
             </ul>
           </div>
         {/if}
         <div>
-          <h3 class="text-xs font-semibold text-muted-foreground">{m.coworkers_field_lens()}</h3>
+          <Heading level={3} class="text-muted-foreground">{m.coworkers_field_lens()}</Heading>
           <p class="whitespace-pre-line" data-testid="coworker-profile-lens">{c.lens}</p>
         </div>
         <p class="text-xs text-muted-foreground">

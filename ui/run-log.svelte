@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Heading } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { costLabel, statusLabel, triggerLabel, type RunItem } from './run-format'
 
@@ -14,7 +15,7 @@
 </script>
 
 <section class="rounded-lg border border-border bg-card p-4" aria-labelledby="run-log" data-testid="run-log">
-  <h3 id="run-log" class="text-sm font-semibold">{m.coworkers_runs_heading()}</h3>
+  <Heading level={3} id="run-log">{m.coworkers_runs_heading()}</Heading>
   <p class="mt-0.5 text-xs text-muted-foreground">{m.coworkers_runs_intro()}</p>
   {#if runs.length === 0}
     <p class="mt-3 text-sm text-muted-foreground" data-testid="run-log-empty">{m.coworkers_runs_empty()}</p>

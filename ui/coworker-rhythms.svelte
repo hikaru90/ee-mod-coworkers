@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { enhance } from 'eigen-sdk/official/ui'
+  import { enhance, Heading } from 'eigen-sdk/official/ui'
   import { Button } from 'eigen-sdk/official/ui'
   import { Input } from 'eigen-sdk/official/ui'
   import { Textarea } from 'eigen-sdk/official/ui'
@@ -132,7 +132,7 @@
 
 <section class="mt-4 space-y-3 border-t border-border pt-4" aria-labelledby="rhythms-{coworkerId}" data-testid="coworker-rhythms">
   <div>
-    <h4 id="rhythms-{coworkerId}" class="text-sm font-semibold">{m.coworkers_rhythms_heading()}</h4>
+    <Heading level={3} as="h4" id="rhythms-{coworkerId}">{m.coworkers_rhythms_heading()}</Heading>
     <p class="text-xs text-muted-foreground">{m.coworkers_rhythms_intro()}</p>
   </div>
 

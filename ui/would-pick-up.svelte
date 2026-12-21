@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PickupCounts, PickupItem } from './pickup-format'
-  import { enhance } from 'eigen-sdk/official/ui'
+  import { enhance, Heading } from 'eigen-sdk/official/ui'
   import { Button } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { ActionFeedback } from 'eigen-sdk/official/ui'
@@ -39,7 +39,7 @@
 </script>
 
 <section class="rounded-lg border border-border bg-card p-4" aria-labelledby="would-pick-up" data-testid="would-pick-up">
-  <h3 id="would-pick-up" class="text-sm font-semibold">{m.coworkers_pickup_heading()}</h3>
+  <Heading level={3} id="would-pick-up">{m.coworkers_pickup_heading()}</Heading>
   <p class="mt-0.5 text-xs text-muted-foreground">{m.coworkers_pickup_intro()}</p>
 
   <form method="post" action="?/eventSubscriptions" use:enhance={() => ({ update }) => update({ reset: false })} class="mt-3 flex flex-wrap items-center gap-3">

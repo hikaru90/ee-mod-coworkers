@@ -12,6 +12,7 @@
     OrgDiagram,
     page,
     PageFrame,
+    PillTabs,
     type PageProps,
   } from 'eigen-sdk/official/ui'
   import { m } from '../../m'
@@ -78,42 +79,17 @@
     </CompanyHeader>
 
     {#if data.me.canManage}
-      <div
-        class="flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-1"
-        role="tablist"
-        aria-label={m.coworkers_nav_title()}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'org'}
-          data-testid="coworkers-tab-org"
-          onclick={() => (activeTab = 'org')}
-          class={[
-            'shrink-0 rounded-full px-3.5 py-1.5 text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            activeTab === 'org'
-              ? 'bg-card font-medium text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]'
-              : 'text-muted-foreground hover:text-foreground',
-          ]}
-        >
-          {m.coworkers_tab_org_diagram()}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'manage'}
-          data-testid="coworkers-tab-manage"
-          onclick={() => (activeTab = 'manage')}
-          class={[
-            'shrink-0 rounded-full px-3.5 py-1.5 text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            activeTab === 'manage'
-              ? 'bg-card font-medium text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]'
-              : 'text-muted-foreground hover:text-foreground',
-          ]}
-        >
-          {m.coworkers_tab_coworkers()}
-        </button>
-      </div>
+      <PillTabs
+        role="group"
+        label={m.coworkers_nav_title()}
+        current={activeTab}
+        tabTestId={(t) => `coworkers-tab-${t}`}
+        onselect={(t) => (activeTab = t)}
+        tabs={[
+          { id: 'org' as const, label: m.coworkers_tab_org_diagram() },
+          { id: 'manage' as const, label: m.coworkers_tab_coworkers() },
+        ]}
+      />
     {/if}
 
     {#if !createOpen && createFeedback?.kind === 'done'}

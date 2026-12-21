@@ -179,10 +179,10 @@
         data-testid="{idPrefix}-avatar-upload"
       >
         {#if uploading}
-          <LoaderCircle class="size-3.5 animate-spin" />
+          <LoaderCircle class="animate-spin" />
           {m.coworkers_avatar_uploading()}
         {:else}
-          <Upload class="size-3.5" />
+          <Upload />
           {m.coworkers_avatar_upload()}
         {/if}
       </Button>
@@ -194,7 +194,7 @@
           onclick={clearSelection}
           data-testid="{idPrefix}-avatar-clear"
         >
-          <X class="size-3.5" />
+          <X />
           {m.coworkers_avatar_clear()}
         </Button>
       {/if}
@@ -204,20 +204,18 @@
   <div class="flex flex-wrap gap-2" role="group" aria-label={m.coworkers_avatar_presets_label()}>
     {#each COWORKER_AVATAR_PRESETS as preset (preset.id)}
       {@const selected = avatarPreset === preset.id}
-      <button
-        type="button"
+      <Button
+        variant="outline"
+        size="icon"
         aria-label={preset.label}
         aria-pressed={selected}
         title={preset.label}
         onclick={() => selectPreset(preset.id)}
         data-testid="{idPrefix}-avatar-preset-{preset.id}"
-        class={[
-          'size-11 overflow-hidden rounded-lg border bg-card p-0.5 transition focus-visible:ring-2 focus-visible:ring-ring',
-          selected ? 'border-primary ring-2 ring-primary/40' : 'border-border hover:border-foreground/40',
-        ]}
+        class={['overflow-hidden', selected ? 'ring-2 ring-primary/40' : '']}
       >
-        <img src={preset.url} alt="" class="size-full rounded-md object-cover" />
-      </button>
+        <img src={preset.url} alt="" class="size-full object-cover" />
+      </Button>
     {/each}
   </div>
 
