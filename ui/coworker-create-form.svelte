@@ -3,7 +3,7 @@
   import type { ChatModelOption } from '../published/model-family'
   import type { SubmitFunction } from '@sveltejs/kit'
   import { enhance } from 'eigen-sdk/official/ui'
-  import { Button } from 'eigen-sdk/official/ui'
+  import { Button, RadioGroup } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { ActionFeedback } from 'eigen-sdk/official/ui'
   import { draftFromTemplate, emptyDraft, type CardDraft, type TemplateLike } from './card-draft'
@@ -29,7 +29,8 @@
     oncreated?: () => void
   } = $props()
 
-  /** '' = blank (no template). */
+  /** '' = blank (no template); the radio group names it BLANK (arrow keys don't choose from an empty value). */
+  const BLANK = 'blank'
   let templateId = $state('')
   let card = $state<CardDraft>(emptyDraft())
 
@@ -54,7 +55,14 @@
 <form method="post" action="?/create" use:enhance={clearWhenCreated} class="space-y-5" data-testid="coworker-create-form">
   <fieldset class="space-y-2">
     <legend class="text-sm font-medium">{m.coworkers_template_legend()}</legend>
-    <div class="grid gap-2 sm:grid-cols-2" data-testid="coworker-templates">
+    <input type="hidden" name="template_id" value={templateId} />
+    <RadioGroup.Root
+      value={templateId || BLANK}
+      onValueChange={(v) => pickTemplate(v === BLANK ? '' : v)}
+      class="sm:grid-cols-2"
+      aria-label={m.coworkers_template_legend()}
+      data-testid="coworker-templates"
+    >
       {#each templates as t (t.id)}
         <label
           class={[
@@ -62,12 +70,8 @@
             templateId === t.id ? 'border-primary bg-primary/5' : 'border-border bg-card hover:bg-foreground/[0.03]',
           ]}
         >
-          <input
-            type="radio"
-            name="template_id"
+          <RadioGroup.Item
             value={t.id}
-            checked={templateId === t.id}
-            onchange={() => pickTemplate(t.id)}
             class="mt-0.5"
             data-testid="coworker-template"
           />
@@ -83,12 +87,8 @@
           templateId === '' ? 'border-primary bg-primary/5' : 'border-border bg-card hover:bg-foreground/[0.03]',
         ]}
       >
-        <input
-          type="radio"
-          name="template_id"
-          value=""
-          checked={templateId === ''}
-          onchange={() => pickTemplate('')}
+        <RadioGroup.Item
+          value={BLANK}
           class="mt-0.5"
           data-testid="coworker-template-blank"
         />
@@ -97,7 +97,7 @@
           <span class="block text-xs text-muted-foreground">{m.coworkers_template_blank_hint()}</span>
         </span>
       </label>
-    </div>
+    </RadioGroup.Root>
   </fieldset>
 
   <CoworkerFields idPrefix="new-coworker" bind:card {models} {seats} />

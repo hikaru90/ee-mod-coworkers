@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ChatModelOption } from '../published/model-family'
+  import { NativeSelect } from 'eigen-sdk/official/ui'
   import { m } from '../m'
 
   /**
@@ -17,12 +18,12 @@
   const chosen = $derived(models.find((o) => o.id === value) ?? null)
 </script>
 
-<select
+<NativeSelect
   {id}
   {name}
   bind:value
   required
-  class="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
+  containerClass="w-full"
   aria-describedby="{id}-note"
   data-testid={testid}
 >
@@ -30,5 +31,5 @@
   {#each models as o (o.id)}
     <option value={o.id}>{o.family} · {o.name}{o.recommended ? ` (${m.coworkers_model_recommended()})` : ''}</option>
   {/each}
-</select>
+</NativeSelect>
 <p id="{id}-note" class="text-xs text-muted-foreground" data-testid="{testid}-note">{chosen?.note ?? ''}</p>

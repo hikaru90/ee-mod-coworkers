@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { enhance, Heading } from 'eigen-sdk/official/ui'
+  import { Checkbox, NativeSelect, enhance, Heading } from 'eigen-sdk/official/ui'
   import { Button } from 'eigen-sdk/official/ui'
   import { Input } from 'eigen-sdk/official/ui'
   import { Textarea } from 'eigen-sdk/official/ui'
@@ -70,19 +70,14 @@
     <legend class="text-sm font-medium">{m.coworkers_rhythm_field_days()}</legend>
     <div class="flex flex-wrap gap-1.5">
       {#each days as [code, label] (code)}
-        <label class="cursor-pointer">
-          <input
-            type="checkbox"
+        <label class="flex cursor-pointer items-center gap-2 rounded-md border border-input bg-card px-2.5 py-1.5 text-sm">
+          <Checkbox
             name="weekdays"
             value={code}
             checked={(r?.weekdays ?? WORKDAYS).includes(code)}
-            class="peer sr-only"
             data-testid="{prefix}-day-{code}"
           />
-          <span
-            class="inline-flex h-8 min-w-11 items-center justify-center rounded-full bg-muted px-2.5 text-sm text-muted-foreground peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
-            >{label}</span
-          >
+          {label}
         </label>
       {/each}
     </div>
@@ -100,18 +95,18 @@
   {#if !r || !r.hidden}
     <div class="space-y-1">
       <label class="text-sm font-medium" for="{prefix}-where">{m.coworkers_rhythm_field_where()}</label>
-      <select
+      <NativeSelect
         id="{prefix}-where"
         name="conversation_id"
         required
-        class="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
+        containerClass="w-full"
         data-testid="{prefix}-where"
       >
         {#if !r}<option value="" disabled selected>{m.coworkers_rhythm_pick_where()}</option>{/if}
         {#each targets as t (t.id)}
           <option value={t.id} selected={r?.targetConversationId === t.id}>{t.title}</option>
         {/each}
-      </select>
+      </NativeSelect>
     </div>
   {/if}
   <div class="space-y-1">

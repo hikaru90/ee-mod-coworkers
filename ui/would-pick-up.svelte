@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PickupCounts, PickupItem } from './pickup-format'
-  import { enhance, Heading } from 'eigen-sdk/official/ui'
+  import { Checkbox, enhance, Heading } from 'eigen-sdk/official/ui'
   import { Button } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { ActionFeedback } from 'eigen-sdk/official/ui'
@@ -45,7 +45,7 @@
   <form method="post" action="?/eventSubscriptions" use:enhance={() => ({ update }) => update({ reset: false })} class="mt-3 flex flex-wrap items-center gap-3">
     <input type="hidden" name="user_id" value={coworkerId} />
     <label class="flex items-center gap-2 text-sm">
-      <input type="checkbox" name="event_kinds" value="channel_message" checked={noticing} class="size-4" data-testid="pickup-notice" />
+      <Checkbox name="event_kinds" value="channel_message" checked={noticing} data-testid="pickup-notice" />
       {m.coworkers_pickup_notice()}
     </label>
     <Button type="submit" variant="outline" data-testid="pickup-save">{m.coworkers_pickup_save()}</Button>

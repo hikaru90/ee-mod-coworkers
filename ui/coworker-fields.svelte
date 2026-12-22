@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { CardDraft } from './card-draft'
   import type { ChatModelOption } from '../published/model-family'
-  import { Input } from 'eigen-sdk/official/ui'
+  import { Checkbox, Input } from 'eigen-sdk/official/ui'
   import { Textarea } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import AvatarPicker from './avatar-picker.svelte'
@@ -122,11 +122,10 @@
     <div class="flex flex-wrap gap-2">
       {#each managers as s (s.id)}
         <label class="flex cursor-pointer items-center gap-2 rounded-md border border-input bg-card px-2.5 py-1.5 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             value={s.id}
             checked={card.reportsTo.includes(s.id)}
-            onchange={() => toggleManager(s.id)}
+            onCheckedChange={() => toggleManager(s.id)}
             data-testid="{idPrefix}-manager-option"
           />
           <span>{s.kind === 'coworker' ? m.org_option_coworker({ name: s.name }) : s.name}</span>
