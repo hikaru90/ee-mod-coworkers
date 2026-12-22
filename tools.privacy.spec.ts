@@ -68,7 +68,7 @@ async function setup(on: boolean) {
       userId: 'cw1',
       slug: 'marketing',
       lens: 'Lens',
-      modelId: 'openai/gpt-5-mini',
+      modelId: 'qwen/qwen3.8-flash',
       enabled: true,
       dailyCapUsd: 5,
       templateId: null,

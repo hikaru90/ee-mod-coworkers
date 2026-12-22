@@ -25,7 +25,7 @@ import { COWORKER_TEMPLATE_IDS, COWORKER_TEMPLATES } from './templates'
  * models these specs use. That the templates' models are in the real pool is checked by the core
  * (src/lib/server/coworkers/templates-pool.spec.ts).
  */
-const POOL = new Set(['openai/gpt-5-mini', '~deepseek/deepseek-flash-latest', ...COWORKER_TEMPLATES.map((t) => t.suggestedModelId)])
+const POOL = new Set(['qwen/qwen3.8-flash', '~deepseek/deepseek-flash-latest', ...COWORKER_TEMPLATES.map((t) => t.suggestedModelId)])
 beforeAll(() => bindCoworkerTestHost({ models: { notInChatPool: (id) => (POOL.has(id) ? null : `"${id}" is not in the model pool for the chat slot.`) } }))
 
 const at = new Date('2026-11-23T09:00:00Z')
@@ -82,7 +82,7 @@ describe('createCoworker', () => {
       name: 'Marketing Manager',
       slug: 'marketing-manager',
       title: 'Marketing Manager',
-      modelId: 'openai/gpt-5-mini',
+      modelId: 'qwen/qwen3.8-flash',
       enabled: true,
       dailyCapUsd: 2,
       templateId: 'marketing-manager',
@@ -127,7 +127,7 @@ describe('createCoworker', () => {
     await expect(createCoworker(owner, { name: 'X', title: 'Analyst', lens: 'L' }, deps)).rejects.toMatchObject({ code: 'invalid_input' })
     const cw = await createCoworker(
       owner,
-      { title: 'Analyst', lens: 'Care about numbers.', accountabilities: ['Numbers'], modelId: 'openai/gpt-5-mini', dailyCapUsd: 1 },
+      { title: 'Analyst', lens: 'Care about numbers.', accountabilities: ['Numbers'], modelId: 'qwen/qwen3.8-flash', dailyCapUsd: 1 },
       deps,
     )
     expect(cw).toMatchObject({ name: 'Analyst', templateId: null })
