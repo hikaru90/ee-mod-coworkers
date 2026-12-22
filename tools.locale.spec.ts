@@ -12,7 +12,7 @@ const at = new Date('2026-12-01T09:00:00Z')
 const human = (id: string, role: OrgMember['role']): OrgMember => ({ id, name: id, email: `${id}@k.co`, role, kind: 'human', image: null, createdAt: at })
 
 beforeAll(() => {
-  bindCoworkerTestHost({ models: { notInChatPool: () => null } })
+  bindCoworkerTestHost({ models: { refuseCoworkerChatModel: async () => null } })
   bindTestReaderLocale('en', { people: { mo: 'de' } })
 })
 afterAll(() => bindTestReaderLocale('en'))

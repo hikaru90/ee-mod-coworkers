@@ -323,9 +323,10 @@ function cleanAccountabilities(values: string[], min: number): string[] {
   return out
 }
 
-function chatModel(modelId: string): string {
+/** On the company's own key any chat model of its provider, on eigenInference one of the pool (the host decides). */
+async function chatModel(modelId: string): Promise<string> {
   const id = modelId.trim()
-  const refusal = coworkersHost().models.notInChatPool(id)
+  const refusal = await coworkersHost().models.refuseCoworkerChatModel(id)
   if (refusal !== null) throw new CoworkerError('invalid_model', refusal)
   return id
 }
@@ -446,7 +447,7 @@ export async function createCoworker(actor: CoworkerActor, input: CreateCoworker
   const name = cleanText(input.name ?? title, 'name', NAME_MAX)
   const lens = cleanText(required(input.lens ?? template?.lens, 'lens'), 'lens', LENS_MAX)
   const accountabilities = cleanAccountabilities(required(input.accountabilities ?? template?.accountabilities, 'accountabilities'), 1)
-  const modelId = chatModel(required(input.modelId ?? template?.suggestedModelId, 'model'))
+  const modelId = await chatModel(required(input.modelId ?? template?.suggestedModelId, 'model'))
   const capUsd = dailyCap(required(input.dailyCapUsd ?? template?.suggestedDailyCapUsd, 'cap'))
   const avatar = (await resolveAvatar(input, deps)) ?? { image: null, avatarSha256: null }
   const reportsToUserIds = resolveManagersInput(input) ?? []
@@ -513,6 +514,8 @@ export async function updateCoworker(actor: CoworkerActor, input: UpdateCoworker
   const avatar = await resolveAvatar(input, deps)
   const nextManagers = resolveManagersInput(input)
   const now = deps.now?.() ?? new Date()
+  // Before the transaction: it may read the provider's model list.
+  const modelId = input.modelId === undefined ? undefined : await chatModel(input.modelId)
   return deps.store.transaction(async (store) => {
     const chart = await loadChart(store)
     await liveProfile(chart, input.userId)
@@ -521,7 +524,7 @@ export async function updateCoworker(actor: CoworkerActor, input: UpdateCoworker
     if (input.name !== undefined) patch.name = cleanText(input.name, 'name', NAME_MAX)
     if (avatar !== undefined) patch.avatar = avatar
     if (input.lens !== undefined) patch.profile!.lens = cleanText(input.lens, 'lens', LENS_MAX)
-    if (input.modelId !== undefined) patch.profile!.modelId = chatModel(input.modelId)
+    if (modelId !== undefined) patch.profile!.modelId = modelId
     if (input.dailyCapUsd !== undefined) patch.profile!.dailyCapUsd = dailyCap(input.dailyCapUsd)
     if (input.title !== undefined || input.accountabilities !== undefined || nextManagers !== undefined) {
       if (nextManagers !== undefined) assertManagers(chart, input.userId, nextManagers)

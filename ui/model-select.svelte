@@ -3,8 +3,8 @@
   import { m } from '../m'
 
   /**
-   * The model picker (plan/phase-ai-coworkers.md §5): the pool's chat models,
-   * each named with its family, and the pool's line on the chosen one below.
+   * The model picker (plan/phase-ai-coworkers.md §5): the chat models on offer,
+   * each named with its family where its id names one, and the line on the chosen one below.
    */
   let {
     id,
@@ -28,7 +28,7 @@
 >
   {#if !chosen}<option value="" disabled>{m.coworkers_pick_model()}</option>{/if}
   {#each models as o (o.id)}
-    <option value={o.id}>{o.family} · {o.name}{o.recommended ? ` (${m.coworkers_model_recommended()})` : ''}</option>
+    <option value={o.id}>{o.family ? `${o.family} · ` : ''}{o.name}{o.recommended ? ` (${m.coworkers_model_recommended()})` : ''}</option>
   {/each}
 </select>
 <p id="{id}-note" class="text-xs text-muted-foreground" data-testid="{testid}-note">{chosen?.note ?? ''}</p>
