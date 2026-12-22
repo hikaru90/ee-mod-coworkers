@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { coworkerModelOptions } from './model-options'
 
-/** The pool's chat models come from the host (agentRuntimeOf(ctx).models.chatModels); a double here. */
-const pool = () => [
+/** The chat models on offer come from the host (agentRuntimeOf(ctx).models.coworkerChatModels); a double here. */
+const offered = async () => [
   { id: '~deepseek/deepseek-flash-latest', note: 'fast', recommended: true },
-  { id: 'qwen/qwen3.8-flash', note: 'small', recommended: false },
+  { id: 'gpt-5', note: '', recommended: false },
 ]
 
 describe('coworkerModelOptions (wish cd140a7a)', () => {
-  it('offers no model on eigenInference', () => {
-    expect(coworkerModelOptions('eigeninference', pool)).toEqual([])
+  it('offers no model on eigenInference', async () => {
+    expect(await coworkerModelOptions('eigeninference', offered)).toEqual([])
   })
-  it("offers the pool's chat models on the company's own key", () => {
-    const ids = coworkerModelOptions('byok', pool).map((o) => o.id)
-    expect(ids).toEqual(['~deepseek/deepseek-flash-latest', 'qwen/qwen3.8-flash'])
+  it("offers every chat model of the provider on the company's own key, one that names no maker too", async () => {
+    const options = await coworkerModelOptions('byok', offered)
+    expect(options.map((o) => [o.id, o.family])).toEqual([
+      ['~deepseek/deepseek-flash-latest', 'DeepSeek'],
+      ['gpt-5', null],
+    ])
   })
 })

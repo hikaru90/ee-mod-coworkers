@@ -46,7 +46,7 @@ function privacyDouble(setting: { on: boolean; shownUserIds: string[] }, people:
   }
 }
 
-beforeAll(() => bindCoworkerTestHost({ models: { notInChatPool: () => null } }))
+beforeAll(() => bindCoworkerTestHost({ models: { refuseCoworkerChatModel: async () => null } }))
 
 const at = new Date('2026-12-01T09:00:00Z')
 const human = (id: string, role: OrgMember['role'], minute: number): OrgMember => ({
