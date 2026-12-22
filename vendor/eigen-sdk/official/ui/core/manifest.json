@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "647fdd8fff8e23d68d3f5533ea8162eec6f5f637",
+  "commit": "a69db7a483781d3ff89903df1845074d62be42d1",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -295,7 +295,7 @@
     {
       "path": "official/ui/core/src/lib/components/settings/model-picker.svelte",
       "source": "src/lib/components/settings/model-picker.svelte",
-      "sha256": "3be17f523dd73882e8466ec2b2fd53d92bfef7030a672d2078399d2fc8b272ec"
+      "sha256": "2f67f10f692a12c572593672239c18c8bb592daacc57e5aeba74f4f9b76ed909"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/alert-dialog/alert-dialog-action.svelte",
