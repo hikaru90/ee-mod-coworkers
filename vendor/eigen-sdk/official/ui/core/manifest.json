@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "0bf192bbecce90a9f51fcd504adc72dafa70182f",
+  "commit": "836ccce68674f4411f5f5d957dc8754f615e4b3a",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -65,17 +65,17 @@
     {
       "path": "official/ui/core/src/lib/components/copy-agent-instructions.svelte",
       "source": "src/lib/components/copy-agent-instructions.svelte",
-      "sha256": "fa95bea2e04eb6621e39a3bb747ea2d2e376218f5ed185d869996bd2eafb8216"
+      "sha256": "3f1c178cb47a0d6805789c02fcf08ccb29ec8825b541ec9e0a07414b232da0fc"
     },
     {
       "path": "official/ui/core/src/lib/components/domains/domain-buy.svelte",
       "source": "src/lib/components/domains/domain-buy.svelte",
-      "sha256": "ac11d1a514ce31f046c8ec534695c8e57a465faba352dfcebec6f3f5bf1e7e11"
+      "sha256": "b62ae737b0cce1c5fab5e9774e87f3a71f1952b617730dae3c6b88b8d38a2213"
     },
     {
       "path": "official/ui/core/src/lib/components/domains/domain-connect.svelte",
       "source": "src/lib/components/domains/domain-connect.svelte",
-      "sha256": "b98f72aa5349bc512c1cf218531388590eba5922dbcce4ee1b21739d91a9926c"
+      "sha256": "cec5325762c2f7ad6e2b3307e446e610915e22518799114c7c459bf26d0a5915"
     },
     {
       "path": "official/ui/core/src/lib/components/domains/domain-progress.svelte",
@@ -105,7 +105,7 @@
     {
       "path": "official/ui/core/src/lib/components/event-form/agenda-field.svelte",
       "source": "src/lib/components/event-form/agenda-field.svelte",
-      "sha256": "1f529956ff13e77648ee4e919f13a33287cdb9da24ba36f1875b498c69371a44"
+      "sha256": "4a5f29d32f4098afa1d08e64f601627f9ff497222ea96f0138c1292535d5bfe0"
     },
     {
       "path": "official/ui/core/src/lib/components/event-form/agenda-rows.ts",
@@ -175,7 +175,7 @@
     {
       "path": "official/ui/core/src/lib/components/page/public-surface.svelte",
       "source": "src/lib/components/page/public-surface.svelte",
-      "sha256": "19e3b8186b6f6079bf38240b58306f1fcbbf230c9364dcf35bc8ac556f2d3878"
+      "sha256": "28f34e7793654056d7c418a8ecf7f83fdc26d6d88a524e5b945698bcfff6bd1a"
     },
     {
       "path": "official/ui/core/src/lib/components/page/section-header.svelte",
@@ -200,7 +200,7 @@
     {
       "path": "official/ui/core/src/lib/components/records/editors/option-picker.svelte",
       "source": "src/lib/components/records/editors/option-picker.svelte",
-      "sha256": "2fec4e38e34c2b41e10afe85e0670e99544cb04ef4ddc21f42568ce1bd3f41ea"
+      "sha256": "3c6f76f5e41c41c285591cf364820db293cd22de57849ca7d34d90a721bc797b"
     },
     {
       "path": "official/ui/core/src/lib/components/records/editors/value-display.svelte",
@@ -210,12 +210,12 @@
     {
       "path": "official/ui/core/src/lib/components/records/editors/value-editor.svelte",
       "source": "src/lib/components/records/editors/value-editor.svelte",
-      "sha256": "40bfab43562831a25afd7dcdfd66d597ceafdab878a0152733ad4d581ffeab14"
+      "sha256": "38d7943406bc6b3b74401f299b3fb5c75c3d52ff07f74d4b4f2d18b85021df9c"
     },
     {
       "path": "official/ui/core/src/lib/components/records/filter-operand.svelte",
       "source": "src/lib/components/records/filter-operand.svelte",
-      "sha256": "185f4abb2941c08f619d4968375bb4fb30d716d63844fee3fef52ed114bf0604"
+      "sha256": "65cbe11b1ba7b6fd7e23271982e50231126e15f20cca33a9f5a93d7a8bb7323f"
     },
     {
       "path": "official/ui/core/src/lib/components/records/format.ts",
@@ -260,12 +260,12 @@
     {
       "path": "official/ui/core/src/lib/components/records/records-table.svelte",
       "source": "src/lib/components/records/records-table.svelte",
-      "sha256": "0f5bfae1f3f6a7b14cfc4831ade799462385e8559e834017d8c7697eed78e0bd"
+      "sha256": "b345768d3fb77cb0264ad69dfd9fa08323ff6815bf4712ab07366e406a8f8a67"
     },
     {
       "path": "official/ui/core/src/lib/components/records/records-toolbar.svelte",
       "source": "src/lib/components/records/records-toolbar.svelte",
-      "sha256": "1b44ace45e2c27dd3d2465aa9c1c5721eec31e3acc6a588a07b9a2444eeb93e1"
+      "sha256": "b66cd8f6c4866ca59b511352eb36a7be2d4a072111cd9d120ad2a4e67e5de250"
     },
     {
       "path": "official/ui/core/src/lib/components/records/related-records.svelte",
@@ -275,7 +275,7 @@
     {
       "path": "official/ui/core/src/lib/components/records/styles.ts",
       "source": "src/lib/components/records/styles.ts",
-      "sha256": "dfe63b3e0ee060269e73e2859ff80c0c85c3a5162d56ab0895c7ef2f44b5a7c1"
+      "sha256": "2d30113f8a013f5c4d0364afc17cfcdf73350ecc30ba1923b01f2f016fcc3a0e"
     },
     {
       "path": "official/ui/core/src/lib/components/records/type-icon.svelte",
@@ -555,7 +555,7 @@
     {
       "path": "official/ui/core/src/lib/components/ui/checkbox/checkbox.svelte",
       "source": "src/lib/components/ui/checkbox/checkbox.svelte",
-      "sha256": "fa9648ad938fc4031b2d4b9614824720fd85fb3038adf0994c635d47a37d977a"
+      "sha256": "cc25094fb7ecad5f71733cbf515434bb395de4b6d7ba453298e57f9e72f2857e"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/checkbox/index.ts",
@@ -993,6 +993,16 @@
       "sha256": "c507342caa35501c04b10c74bb56b24ef6091780811121a05fcc44ebee5bf475"
     },
     {
+      "path": "official/ui/core/src/lib/components/ui/native-select/index.ts",
+      "source": "src/lib/components/ui/native-select/index.ts",
+      "sha256": "b628a5dc978a6a52ea87d86a40c9587671b72f3d903081d28d57d3b02f600b37"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/native-select/native-select.svelte",
+      "source": "src/lib/components/ui/native-select/native-select.svelte",
+      "sha256": "f78ecec4bb91384e232b21d5c5cacf1127c60bdf44ade1dfc3f3c58a7e14d4eb"
+    },
+    {
       "path": "official/ui/core/src/lib/components/ui/popover/index.ts",
       "source": "src/lib/components/ui/popover/index.ts",
       "sha256": "78c5749f2e36db74fdb9ed640b12d49c130333c20a0d3afa3103588a3b0699b0"
@@ -1325,12 +1335,12 @@
     {
       "path": "official/ui/core/src/lib/coworkers/org-chart-tree.svelte",
       "source": "src/lib/coworkers/org-chart-tree.svelte",
-      "sha256": "b80827394f45dfd955a9a37727c13182c82a6bbbf4d3b25bee5c9671de648a71"
+      "sha256": "f603c8b52cdbddb449a825efd2e4d3a6506810522f0c9761011d79442e0168aa"
     },
     {
       "path": "official/ui/core/src/lib/coworkers/org-diagram.svelte",
       "source": "src/lib/coworkers/org-diagram.svelte",
-      "sha256": "9ccfd6c759827c50b9d0185f51106f14158e571364b63402a3fee1a055f431f3"
+      "sha256": "d7fdbaef2824e042e0e61be1feeb3b82d507137da7dad8ccdb7fa53e2c96e389"
     },
     {
       "path": "official/ui/core/src/lib/coworkers/org-tree.ts",
@@ -1555,7 +1565,7 @@
     {
       "path": "official/ui/core/src/lib/shell/area-nav.ts",
       "source": "src/lib/shell/area-nav.ts",
-      "sha256": "8aecd218770510abc83588c4daed13107ddf6e4a7eb2afc6ca029c5b6401dba9"
+      "sha256": "07a1ef2ecafd5479d8a90cae81de65d4864fa50eef8652a51c9cc86c5c17d266"
     },
     {
       "path": "official/ui/core/src/lib/shell/company-nav.ts",
