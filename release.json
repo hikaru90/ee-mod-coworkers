@@ -1,7 +1,7 @@
 {
   "id": "coworkers",
-  "version": "1.5.2",
-  "coreApi": "^1.20.0",
+  "version": "1.6.0",
+  "coreApi": "^1.22.0",
   "mounts": [
     {
       "prefix": "/coworkers",
