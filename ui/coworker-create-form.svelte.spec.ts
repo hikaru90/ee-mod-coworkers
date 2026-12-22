@@ -6,7 +6,7 @@ import CoworkerCreateForm from './coworker-create-form.svelte'
 /**
  * Create from a template (plan/phase-ai-coworkers.md C5): picking a template
  * prefills name, title, accountabilities, lens, model and daily cap (each
- * editable); the model picker lists the pool's chat models with their family;
+ * editable); the model combo box lists the chat models on offer and takes any typed name;
  * the form posts the tool's fields to ?/create.
  */
 
@@ -57,21 +57,25 @@ beforeEach(() => {
 })
 afterEach(() => document.removeEventListener('submit', catchSubmits, true))
 
+const postedModel = () => document.querySelector<HTMLInputElement>('input[name="model_id"]')!.value
 const value = (testid: string) => (page.getByTestId(testid).element() as HTMLInputElement).value
 
 describe('coworker-create-form.svelte', () => {
-  it('a template fills the role card, and the model picker names each model with its family', async () => {
+  it('a template fills the role card, and the model combo box searches the list and takes a typed name', async () => {
     render(CoworkerCreateForm, { templates, models, seats })
     await page.getByRole('radio', { name: /Marketing Manager/ }).click()
     expect(value('new-coworker-name')).toBe('Marketing Manager')
     expect(value('new-coworker-title')).toBe('Marketing Manager')
     expect(value('new-coworker-accountabilities')).toBe('Pipeline from content\nLaunch plans')
     expect(value('new-coworker-lens')).toBe('You care about reach.')
-    expect(value('new-coworker-model')).toBe('mistralai/mistral-large-4-0')
+    expect(postedModel()).toBe('mistralai/mistral-large-4-0')
     expect(value('new-coworker-cap')).toBe('2')
-    const options = [...(page.getByTestId('new-coworker-model').element() as HTMLSelectElement).options].map((o) => o.textContent)
-    expect(options).toEqual(['DeepSeek · deepseek-flash-latest (recommended)', 'Mistral · mistral-large-4-0', 'Qwen · qwen3.8-flash'])
     await expect.element(page.getByTestId('new-coworker-model-note')).toHaveTextContent('Careful tool use.')
+    await page.getByTestId('new-coworker-model').click()
+    await expect.element(page.getByRole('option', { name: '~deepseek/deepseek-flash-latest (recommended)' })).toBeInTheDocument()
+    await page.getByPlaceholder('Search or type a name').fill('my/own-model')
+    await page.getByTestId('new-coworker-model-typed').click()
+    expect(postedModel()).toBe('my/own-model')
   })
 
   it('switching template replaces the card but keeps who it reports to and the picked avatar', async () => {
@@ -81,7 +85,7 @@ describe('coworker-create-form.svelte', () => {
     await page.getByTestId('new-coworker-avatar-preset-prism').click()
     await page.getByRole('radio', { name: /Designer/ }).click()
     expect(value('new-coworker-title')).toBe('Designer')
-    expect(value('new-coworker-model')).toBe('qwen/qwen3.8-flash')
+    expect(postedModel()).toBe('qwen/qwen3.8-flash')
     await expect.element(page.getByTestId('new-coworker-manager').getByRole('checkbox', { name: 'Olga Owner' })).toBeChecked()
     await expect.element(page.getByTestId('new-coworker-avatar-preset-prism')).toHaveAttribute('aria-pressed', 'true')
   })
@@ -90,7 +94,8 @@ describe('coworker-create-form.svelte', () => {
     render(CoworkerCreateForm, { templates, models, seats })
     await page.getByRole('radio', { name: /Designer/ }).click()
     await userEvent.fill(page.getByLabelText('Name', { exact: true }), 'Dana')
-    await userEvent.selectOptions(page.getByLabelText('Model', { exact: true }), 'Mistral · mistral-large-4-0')
+    await page.getByTestId('new-coworker-model').click()
+    await page.getByRole('option', { name: 'mistralai/mistral-large-4-0' }).click()
     await page.getByTestId('new-coworker-manager').getByRole('checkbox', { name: 'Olga Owner' }).click()
     await page.getByTestId('new-coworker-manager').getByRole('checkbox', { name: 'Mara (AI)' }).click()
     await page.getByTestId('new-coworker-avatar-preset-orbit').click()

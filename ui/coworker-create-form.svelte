@@ -39,6 +39,8 @@
     const t = templates.find((x) => x.id === id)
     const keep = { reportsTo: card.reportsTo, avatarPreset: card.avatarPreset, avatarSha256: card.avatarSha256 }
     card = t ? draftFromTemplate(t, keep) : { ...emptyDraft(), ...keep }
+    // A suggested model the company's provider does not have is left open to choose.
+    if (!models.some((o) => o.id === card.modelId)) card.modelId = ''
   }
 
   /** A created co-worker clears the form (the list above shows it); a refusal keeps what was typed. */

@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "836ccce68674f4411f5f5d957dc8754f615e4b3a",
+  "commit": "8c7ae4ff579142f74a30f9c19f3e628c0c6c2b81",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -10,7 +10,7 @@
     {
       "path": "official/ui/core/src/lib/access/capabilities.ts",
       "source": "src/lib/access/capabilities.ts",
-      "sha256": "e4b8c4771967f7a49f8f83573f0b2bb0a6981064ac5b09109a174c1269da42f4"
+      "sha256": "bd51b885625939d6494068733848d74072df33f2e7e0aab7fa97bcc4974e0ccf"
     },
     {
       "path": "official/ui/core/src/lib/ai-usage/billing.ts",
@@ -291,6 +291,11 @@
       "path": "official/ui/core/src/lib/components/records/view.ts",
       "source": "src/lib/components/records/view.ts",
       "sha256": "d0ee70bb1d6ccf9e92b9202689c99fb97f1082b0eeb72a28e0dce346e36e1ee9"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/settings/model-picker.svelte",
+      "source": "src/lib/components/settings/model-picker.svelte",
+      "sha256": "99f4020fefbd0d0682d60900429fcfa1c77ab774cd488a02319f69d27cfd40f3"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/alert-dialog/alert-dialog-action.svelte",
@@ -1570,7 +1575,7 @@
     {
       "path": "official/ui/core/src/lib/shell/company-nav.ts",
       "source": "src/lib/shell/company-nav.ts",
-      "sha256": "36500bb9cbe2984d8f47dbf6cf1e3614177d9462a88aaaceb17acac6037894a4"
+      "sha256": "ff99f9214110bccdd823ec3496dce3873fb3e1ac2c827772019cb0e2627f343c"
     },
     {
       "path": "official/ui/core/src/lib/shell/href.ts",
@@ -1998,6 +2003,10 @@
         "reminders_weekday_tu",
         "reminders_weekday_we",
         "reminders_weekdays",
+        "settings_llm_model_more",
+        "settings_llm_model_search",
+        "settings_llm_model_use",
+        "settings_llm_recommended",
         "table_sort_by",
         "ui_app_updated",
         "ui_avatar_unknown_person",
@@ -2044,7 +2053,7 @@
       "files": [
         {
           "path": "official/ui/core/src/lib/paraglide/messages/_index.js",
-          "sha256": "78311cce17bac51e623a42a42bb4082e36ed3bfa80e4b30721281643e7e112ae"
+          "sha256": "8775cb8c34e2f131954f971c18f815dc03d2a9673945da216c0ea070a8f54343"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/ai_usage_billing_line.js",
@@ -3289,6 +3298,22 @@
         {
           "path": "official/ui/core/src/lib/paraglide/messages/reminders_weekdays.js",
           "sha256": "382821137d4089fb5cb47fe248fef5e8c22bb4614a7e2301706a08205c3cdf2d"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/settings_llm_model_more.js",
+          "sha256": "ac491cb403a2516e37c244959bf97f0f9e42c54cd16e99aa5280f6dbf146ec62"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/settings_llm_model_search.js",
+          "sha256": "d263034264bae7b92d1edafbf14f15dbc539edc840ed619e8a04d907f31270af"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/settings_llm_model_use.js",
+          "sha256": "4b966774c0a914d49777c2d8413b77d2091a5c6987db2c22d6cb79ef13618e03"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/settings_llm_recommended.js",
+          "sha256": "7e64e756400605ec9df212df9c7b1b386a7fb8809400edbf070b3512c3b9387a"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/table_sort_by.js",
