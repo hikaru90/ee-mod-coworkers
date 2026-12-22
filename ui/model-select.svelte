@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { ChatModelOption } from '../published/model-family'
   import { ModelPicker } from 'eigen-sdk/official/ui'
-  import { m } from '../m'
 
   /**
    * The model combo box (plan/phase-ai-coworkers.md §5; owner 2026-12-22): search the chat models on
@@ -24,7 +23,6 @@
   options={models.map((o) => o.id)}
   recommended={models.filter((o) => o.recommended).map((o) => o.id)}
   {value}
-  placeholder={m.coworkers_pick_model()}
   onpick={(model) => (value = model)}
 />
 {#if chosen?.note}<p class="text-xs text-muted-foreground" data-testid="{id}-note">{chosen.note}</p>{/if}

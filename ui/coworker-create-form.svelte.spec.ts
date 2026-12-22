@@ -73,7 +73,7 @@ describe('coworker-create-form.svelte', () => {
     await expect.element(page.getByTestId('new-coworker-model-note')).toHaveTextContent('Careful tool use.')
     await page.getByTestId('new-coworker-model').click()
     await expect.element(page.getByRole('option', { name: '~deepseek/deepseek-flash-latest (recommended)' })).toBeInTheDocument()
-    await page.getByPlaceholder('Search or type a name').fill('my/own-model')
+    await page.getByTestId('new-coworker-model').fill('my/own-model')
     await page.getByTestId('new-coworker-model-typed').click()
     expect(postedModel()).toBe('my/own-model')
   })
