@@ -7,14 +7,14 @@ const input = (over: Partial<CoworkerReplyDueInput['message']> = {}): CoworkerRe
 })
 
 describe('coworkers.reply_due (wish 7232634b): does a person’s message call for the co-worker’s reply?', () => {
-  it('is a closed reply/no_reply question for Jev, enforced, with a criterion per choice', () => {
+  it('is a closed reply/no_reply question for Clef, enforced, with a criterion per choice', () => {
     expect(COWORKER_REPLY_DUE_DEF).toMatchObject({ id: 'coworkers.reply_due', module: 'coworkers', status: 'enforced', lowConfidence: 0 })
     expect(COWORKER_REPLY_DUE_DEF.choices).toEqual(['reply', 'no_reply'])
     expect(Object.keys(COWORKER_REPLY_DUE_DEF.criteria).sort()).toEqual(['no_reply', 'reply'])
     expect(COWORKER_REPLY_DUE_DEF.criteria.no_reply).toContain('summary')
   })
 
-  it('Jev reads the role card and the message; where it was posted is said in words', () => {
+  it('Clef reads the role card and the message; where it was posted is said in words', () => {
     const dm = COWORKER_REPLY_DUE_DEF.state(input())
     expect(dm).toContain('Name: Mara')
     expect(dm).toContain('Recap of today')

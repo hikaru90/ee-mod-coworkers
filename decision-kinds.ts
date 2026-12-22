@@ -10,12 +10,12 @@ import {
  * The AI co-workers' decision kinds (plan/phase-ai-coworkers.md C7, plan/phase-company-brain.md §5).
  *
  * `coworkers.event_mine`: a company event (a person's channel message) that did not @mention a
- * co-worker — is it that co-worker's to act on? A yes/no question, so Jev; there is no current
+ * co-worker — is it that co-worker's to act on? A yes/no question, so Clef; there is no current
  * judge (a new behaviour), so in shadow it is logged and nothing is acted on
  * (./server/events.ts).
  *
  * ROUTED ONCE (owner, 2026-11-24): the company's assistant reads each message once and routes it.
- * The kind is a `batch` kind: ONE Jev call per message (decideMany) whose state is the event and
+ * The kind is a `batch` kind: ONE Clef call per message (decideMany) whose state is the event and
  * which asks one question per candidate co-worker, its role card as that question's context.
  * Each co-worker still gets its own decision row (subject = the co-worker, requested by = the
  * message's author, who the call is billed to), so "Would pick up", the labels and the
@@ -25,7 +25,7 @@ import {
  * enough agreement with people's labels): change `status: 'shadow'` to `status: 'enforced'`
  * below. A "yes" then queues one 'event' run that answers in the event's thread.
  *
- * Jev reads the co-worker's role card and the event; the criteria are observations of fit
+ * Clef reads the co-worker's role card and the event; the criteria are observations of fit
  * with the role, never a judgment of the people in the event. The log keeps the event's
  * metadata (where, who, when) and, only for a public channel, a short excerpt — never a
  * private channel's text (admins read every log row, and may not be in that channel).
@@ -85,7 +85,7 @@ export const coworkerEventMine = COWORKER_EVENT_MINE_DEF
 
 // ── coworkers.reply_due (wish 7232634b) ─────────────────────────────────────────────────────
 
-/** How much of a message's text Jev reads for reply_due. */
+/** How much of a message's text Clef reads for reply_due. */
 export const REPLY_DUE_STATE_BODY_CHARS = 4_000
 
 /**
@@ -111,7 +111,7 @@ export type ReplyDueChoice = 'reply' | 'no_reply'
  * `coworkers.reply_due` (wish 7232634b, Ony: "I posted something and the AI generated a reply on its
  * own — not needed when my message already was a summary"): a person's message reached an AI
  * co-worker (a DM, an @mention). Does it call for a reply from the co-worker? A yes/no question, so
- * Jev (AGENTS.md "decision shape picks the engine"); the LLM writes the reply only on `reply`.
+ * Clef (AGENTS.md "decision shape picks the engine"); the LLM writes the reply only on `reply`.
  * Enforced from the start (owner wish): `no_reply` queues no turn. The log keeps the message's
  * metadata, never its text (a DM's text is private; admins read every log row).
  */

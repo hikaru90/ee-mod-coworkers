@@ -46,7 +46,7 @@ import { coworkerRunSessionId, coworkerSessionId, coworkerTaskSessionId, coworke
  * the co-worker's accountable human, and for an assignment of the assigner.
  *
  * Event runs (C7) exist only once the kind coworkers.event_mine is enforced (events.ts): a
- * channel message Jev judged the co-worker's queues one, and it answers in that message's
+ * channel message Clef judged the co-worker's queues one, and it answers in that message's
  * thread (it must still be a member; a deleted message stops it). In shadow none is queued.
  */
 
@@ -114,8 +114,8 @@ export type CoworkerTurnsDeps = {
   post(coworkerId: string, input: { conversationId: string; body: string; parentId: string | null }): Promise<{ id: string }>
   /**
    * Does a person's message that reached the co-worker (a DM, an @mention) call for its reply?
-   * The decision kind coworkers.reply_due (Jev, enforced; wish 7232634b): false queues no turn, so a
-   * summary or report shared with it gets no reply. Throws when Jev gave no answer (fail loud).
+   * The decision kind coworkers.reply_due (Clef, enforced; wish 7232634b): false queues no turn, so a
+   * summary or report shared with it gets no reply. Throws when Clef gave no answer (fail loud).
    */
   replyDue(input: CoworkerReplyDueInput): Promise<boolean>
   /** What one turn's model calls cost (USD): the cost log's rows of the run's trace for that user id. */
@@ -291,7 +291,7 @@ export class CoworkerTurns {
     // Switched off or removed in any process since this one loaded it: it does not take turns.
     const view = await this.deps.coworkers.get(coworkerId)
     if (!view.enabled || view.removedAt) return
-    // Wish 7232634b: the co-worker answers only when the message calls for a reply (Jev decides; never the LLM, never keywords).
+    // Wish 7232634b: the co-worker answers only when the message calls for a reply (Clef decides; never the LLM, never keywords).
     const author = people.find((p) => p.id === m.authorId)
     const due = await this.deps.replyDue({
       coworker: { id: view.id, name: view.name, title: view.title, lens: view.lens },

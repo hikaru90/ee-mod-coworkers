@@ -11,7 +11,7 @@
    * (plan/phase-ai-coworkers.md C7): whether it notices new messages in its
    * channels (coworkers.event_subscriptions_set), what became of the events it
    * heard (counts, skipped ones included), the shadow decisions of kind
-   * coworkers.event_mine (decisions.log) with Jev's choice and confidence, the
+   * coworkers.event_mine (decisions.log) with Clef's choice and confidence, the
    * agreement with people's marks (decisions.kinds) — and "Theirs / Not theirs"
    * on each row (decisions.label). Nothing here acts: the kind is in shadow.
    */
@@ -27,7 +27,7 @@
     /** Switched on for channel messages. */
     noticing: boolean
     lastDay: PickupCounts
-    /** From decisions.kinds: Jev against people's marks; null while nothing was compared. */
+    /** From decisions.kinds: Clef against people's marks; null while nothing was compared. */
     agreement: { agreed: number; compared: number } | null
     items: PickupItem[]
     form?: unknown

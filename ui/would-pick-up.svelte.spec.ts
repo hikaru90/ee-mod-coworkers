@@ -7,7 +7,7 @@ import WouldPickUp from './would-pick-up.svelte'
 /**
  * "Would pick up" on a co-worker's profile (plan/phase-ai-coworkers.md C7): the switch for
  * channel messages, the counted outcomes (skipped ones too), the agreement line, and each
- * shadow decision with Jev's choice, its confidence, the link, and Theirs / Not theirs.
+ * shadow decision with Clef's choice, its confidence, the link, and Theirs / Not theirs.
  */
 
 const counts: PickupCounts = { observed: 5, queued: 0, failed: 1, skipped_daily_cap: 1, skipped_author_cap: 2 }
@@ -54,7 +54,7 @@ describe('WouldPickUp', () => {
     await expect.element(rows.nth(1).getByTestId('pickup-labelled')).toHaveTextContent('You marked it not theirs')
     await expect.element(rows.nth(1).getByTestId('pickup-label-no')).toHaveAttribute('aria-pressed', 'true')
 
-    await expect.element(rows.nth(2).getByTestId('pickup-choice')).toHaveTextContent('Jev gave no answer')
+    await expect.element(rows.nth(2).getByTestId('pickup-choice')).toHaveTextContent('Clef gave no answer')
     await expect.element(rows.nth(2).getByTestId('pickup-label-yes')).not.toBeInTheDocument()
   })
 

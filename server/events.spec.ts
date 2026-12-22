@@ -7,7 +7,7 @@ import { coworkerEmail } from './service'
 
 /**
  * C7 · event reactions (plan/phase-ai-coworkers.md §8): which messages are a co-worker's events
- * (structure) and what the coworkers.event_mine kind asks Jev and logs. The router through the
+ * (structure) and what the coworkers.event_mine kind asks Clef and logs. The router through the
  * core's decideMany, and the source over a live Messages, are specced in the core against the
  * locked bundles.
  */
@@ -95,7 +95,7 @@ describe('coworkers.event_mine (the kind)', () => {
     expect(question).not.toContain('Friday')
   })
 
-  it('Jev reads the role card and the event', () => {
+  it('Clef reads the role card and the event', () => {
     const state = coworkerEventMine.state(input(ev('m1')))
     expect(state).toContain('Title: Marketing Manager')
     expect(state).toContain('- Launch communication')

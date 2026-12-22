@@ -28,8 +28,8 @@ import { threadRootOf } from './triggers'
  *    is already a C3 turn), the author a person (`channelMessageEvent`). None → no call.
  * 3. **Routing, once:** the event is claimed once across every app process and redelivery
  *    (coworker_event_route's unique index), with one coworker_event_observation row per
- *    candidate. Then ONE Jev call (decideMany, kind `coworkers.event_mine` — "is this co-worker's
- *    to act on?", a yes/no question, so Jev, never a chat model or keywords): the event is the
+ *    candidate. Then ONE Clef call (decideMany, kind `coworkers.event_mine` — "is this co-worker's
+ *    to act on?", a yes/no question, so Clef, never a chat model or keywords): the event is the
  *    state, one question per candidate with its role card as context. Each candidate gets its
  *    own decision row (subject = the co-worker), so "Would pick up", labels and agreement are
  *    per co-worker as before.
@@ -44,7 +44,7 @@ import { threadRootOf } from './triggers'
  *    decideMany() returns `observed` with `act: false` per co-worker: logged, nothing happens.
  *    PROMOTION: after reviewing agreement (decisions.kinds, the profile's "Would pick up"),
  *    a commit changes `status: 'shadow'` to `status: 'enforced'` in
- *    modules/coworkers/decision-kinds.ts. From then on each co-worker Jev says "yes" for gets one
+ *    modules/coworkers/decision-kinds.ts. From then on each co-worker Clef says "yes" for gets one
  *    'event' run (coworker_run, trigger key event:<kind>:<event id>) that answers in the event's
  *    thread as the co-worker (turns.ts prepareEvent). No other change.
  */
@@ -58,7 +58,7 @@ export {
   type CoworkerEventRouteOutcome,
 }
 
-/** What Jev reads of the event's text. */
+/** What Clef reads of the event's text. */
 export const EVENT_STATE_BODY_CHARS = 4_000
 /** What the decision log keeps of the text (public channels only). */
 export const EVENT_LOG_EXCERPT_CHARS = 200
@@ -70,7 +70,7 @@ export type ChannelMessageEvent = {
   id: string
   conversationId: string
   channelName: string
-  /** A private channel's text never leaves Jev's state (the log keeps no excerpt). */
+  /** A private channel's text never leaves Clef's state (the log keeps no excerpt). */
   privateChannel: boolean
   /** The thread it is in (a top-level message opens its own). */
   threadRootId: string
@@ -308,7 +308,7 @@ export type RouteResult =
   | { outcome: 'duplicate' }
   | { outcome: CoworkerEventRouteOutcome; routeId: string; coworkers: Record<string, CoworkerRouteResult> }
 
-/** One Jev call for every candidate (decisionsOf(ctx).pickEach: no current judge; one decision row per co-worker). */
+/** One Clef call for every candidate (decisionsOf(ctx).pickEach: no current judge; one decision row per co-worker). */
 export type EventDecideMany = (
   kind: DecisionKindSpecFull<CoworkerEventMineInput, EventMineChoice>,
   items: readonly DecisionItemAbout<CoworkerEventMineInput>[],
@@ -351,7 +351,7 @@ const mineInput = (view: CoworkerView, event: CoworkerEvent): CoworkerEventMineI
 })
 
 /**
- * The company's assistant routing an event: once per event, one Jev call for every co-worker it
+ * The company's assistant routing an event: once per event, one Clef call for every co-worker it
  * could be for, one counted outcome per co-worker.
  */
 export class CoworkerEventRouter {
@@ -368,7 +368,7 @@ export class CoworkerEventRouter {
     return (await this.deps.coworkers.listEnabled()).filter((c) => on.has(c.id) && c.enabled && !c.removedAt)
   }
 
-  /** One event and the co-workers it could be for (at least one): claimed once, at most one Jev call. */
+  /** One event and the co-workers it could be for (at least one): claimed once, at most one Clef call. */
   async route(event: CoworkerEvent, candidates: readonly CoworkerView[]): Promise<RouteResult> {
     if (candidates.length === 0) throw new Error(`route(${event.kind} ${event.id}) needs at least one candidate co-worker`)
     const claimed = await this.deps.observations.claimRoute({
@@ -425,7 +425,7 @@ export class CoworkerEventRouter {
       for (const [n, view] of asked.entries()) {
         const r = results[n]!
         if (r.outcome === 'observed') {
-          if (!r.jevAnswered) await finish(view.id, 'failed', { decisionId: r.decisionId, error: 'Jev gave no answer (see the decision log)' })
+          if (!r.jevAnswered) await finish(view.id, 'failed', { decisionId: r.decisionId, error: 'Clef gave no answer (see the decision log)' })
           else await finish(view.id, 'observed', { decisionId: r.decisionId })
           continue
         }
@@ -433,7 +433,7 @@ export class CoworkerEventRouter {
           await finish(view.id, 'observed', { decisionId: r.decisionId })
           continue
         }
-        // Enforced and Jev says it is the co-worker's: one 'event' run answers in the event's thread.
+        // Enforced and Clef says it is the co-worker's: one 'event' run answers in the event's thread.
         try {
           const run = await this.deps.queueRun(eventRun(view.id, event, this.now()))
           await finish(view.id, 'queued', { decisionId: r.decisionId, runId: run?.id ?? null, ...(run ? {} : { error: 'the event run was queued already' }) })

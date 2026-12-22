@@ -15,7 +15,7 @@ import { CoworkerTurns, STALE_AFTER_MS, TurnPrompts, type CompanyContext, type C
  * on the messages hub, the turn queue, and the reply posted through the kernel
  * as the co-worker (messages.post as its own principal: permission, audit and
  * push like any member's post). C7: the same frames feed the channel-message
- * event source (events.ts): the assistant routes each message once — one Jev
+ * event source (events.ts): the assistant routes each message once — one Clef
  * call, in shadow, asking for every co-worker it could be for whether it is
  * that co-worker's to act on. `startCoworkerTurns` is the production wiring
  * boot.ts starts; `composeCoworkerTurns` is the same with every port injected.
@@ -174,7 +174,7 @@ export async function liveEventDeps(agent: ModuleAgentRuntimeService): Promise<O
 /**
  * The live reply decision (wish 7232634b): coworkers.reply_due, asked in the author's own database
  * session (the call is the assistant's work on their message, billed to them, like event routing).
- * Enforced: `reply` → true; `no_reply` → false. A Jev failure throws (the decision service logs it
+ * Enforced: `reply` → true; `no_reply` → false. A Clef failure throws (the decision service logs it
  * as failed); the turn is then not queued and the trigger's caller logs the error.
  */
 export async function liveReplyDue(agent: Pick<ModuleAgentRuntimeService, 'asUser'>): Promise<CoworkerTurnsDeps['replyDue']> {
