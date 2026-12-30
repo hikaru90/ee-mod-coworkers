@@ -6,17 +6,17 @@ import { getLocale, experimentalStaticLocale } from '../runtime.js';
 /** @typedef {{}} Brand_Tab_StyleInputs */
 
 const en_brand_tab_style = /** @type {(inputs: Brand_Tab_StyleInputs) => LocalizedString} */ () => {
-	return /** @type {LocalizedString} */ (`Style`)
+	return /** @type {LocalizedString} */ (`Design system`)
 };
 
 const de_brand_tab_style = /** @type {(inputs: Brand_Tab_StyleInputs) => LocalizedString} */ () => {
-	return /** @type {LocalizedString} */ (`Stil`)
+	return /** @type {LocalizedString} */ (`Designsystem`)
 };
 
 /**
 * | output |
 * | --- |
-* | "Style" |
+* | "Design system" |
 *
 * @param {Brand_Tab_StyleInputs} inputs
 * @param {{ locale?: "en" | "de" }} options

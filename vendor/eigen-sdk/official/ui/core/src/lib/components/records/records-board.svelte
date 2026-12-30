@@ -7,7 +7,8 @@
   import UserAvatar from '../user-avatar.svelte'
   import { m } from '../../paraglide/messages.js'
   import ValueDisplay from './editors/value-display.svelte'
-  import { formatCurrency, formatNumber, TONE } from './format'
+  import { formatCurrency, formatNumber } from './format'
+  import OptionLabel from './option-label.svelte'
   import TypeIcon from './type-icon.svelte'
   import type { RecordAttribute, RecordRow, Stage } from './types'
   import { attributeOf } from './view'
@@ -15,7 +16,7 @@
   /**
    * The records board (plan/phase-crm.md C2), after Attio's kanban: one column per stage of a status
    * attribute, with the count and the sum of a number or currency attribute in its header; cards show
-   * the title and up to three chosen fields. Drag a card to another stage (`onMove`) or within its stage
+   * the title and up to four chosen fields. Drag a card to another stage (`onMove`) or within its stage
    * (`onReorder`); "Add" under a stage asks for a new record there (`onAdd`).
    *
    * Keyboard: a card is a button (Enter opens it); Shift+←/→ moves it to the stage before/after,
@@ -42,7 +43,7 @@
     rows: RecordRow[]
     /** The status attribute whose stages are the columns. */
     statusAttribute: string
-    /** Fields on each card (the first three are shown). */
+    /** Fields on each card (the first four are shown). */
     cardAttributes?: string[]
     /** A number or currency attribute summed per stage. */
     sumAttribute?: string | null
@@ -60,7 +61,7 @@
     if (a.type !== 'status') throw new Error(`records board: ${a.slug} is a ${a.type} attribute, not a status`)
     return a
   })
-  const fields = $derived(cardAttributes.slice(0, 3).map((id) => attributeOf(attributes, id)))
+  const fields = $derived(cardAttributes.slice(0, 4).map((id) => attributeOf(attributes, id)))
   const sum = $derived.by(() => {
     if (!sumAttribute) return null
     const a = attributeOf(attributes, sumAttribute)
@@ -188,13 +189,9 @@
       data-stage={stageId ?? ''}
     >
       <header class="flex items-center gap-2 px-3 pt-2.5 pb-2 text-xs">
-        <span
-          class="size-2 shrink-0 rounded-full"
-          style:background-color={column.stage ? TONE[column.stage.color] : 'transparent'}
-          style:box-shadow={column.stage ? undefined : 'inset 0 0 0 1px var(--muted-foreground)'}
-          aria-hidden="true"
-        ></span>
-        <Heading level={3} class="text-foreground"><span class="truncate">{column.stage?.title ?? m.records_board_no_stage()}</span></Heading>
+        <Heading level={3} class="text-foreground">
+          {#if column.stage}<OptionLabel {...column.stage} />{:else}<span class="truncate">{m.records_board_no_stage()}</span>{/if}
+        </Heading>
         <span class="text-muted-foreground tabular-nums" data-testid="records-board-count">{column.cards.length}</span>
         {#if sum}
           <span class="ml-auto truncate text-muted-foreground tabular-nums" title={sum.title} data-testid="records-board-sum">{total(column.cards)}</span>

@@ -25,7 +25,7 @@ export const ATTRIBUTE_TYPES = [
 ] as const
 export type AttributeType = (typeof ATTRIBUTE_TYPES)[number]
 
-/** The restrained tones an option or stage may carry: a small dot, never a filled tile. */
+/** The restrained tones an option or stage may carry: its label's tint, never a filled tile, card or row. */
 export const RECORD_COLORS = ['grey', 'blue', 'teal', 'green', 'yellow', 'orange', 'red', 'purple', 'pink'] as const
 export type RecordColor = (typeof RECORD_COLORS)[number]
 
@@ -160,7 +160,7 @@ export type ViewState = {
   sorts: SortClause[]
   /** The status attribute the board groups by (null for a plain table). */
   groupBy: string | null
-  /** Visible attributes in order; on the board the first three are the card's fields. */
+  /** Visible attributes in order; on the board the first four are the card's fields. */
   columns: ViewColumn[]
   /** The board's per-stage sum (a number or currency attribute), or none. */
   sumAttribute?: string | null

@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "dbc4be96ba81c4a14aaef5040a6d4e190738064a",
+  "commit": "79f456bf04353e27e628a66133675fa02f24be33",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -10,7 +10,7 @@
     {
       "path": "official/ui/core/src/lib/access/capabilities.ts",
       "source": "src/lib/access/capabilities.ts",
-      "sha256": "7d5d087a259d489e6fa3fa90d89b7094b53b027210661d9393f561656a50a07f"
+      "sha256": "e3f5fc202ef6a3b47dfb87f8ebdb98171595ec76572ba6d67e7381e37d55ea12"
     },
     {
       "path": "official/ui/core/src/lib/ai-usage/billing.ts",
@@ -145,7 +145,7 @@
     {
       "path": "official/ui/core/src/lib/components/page/company-header.svelte",
       "source": "src/lib/components/page/company-header.svelte",
-      "sha256": "360fcb2f19f679a119685d6ad742a9420b196ce08b78cf52e234dfbe7946970d"
+      "sha256": "ad7e9befb4ec3b557cdd29b8799494a00fe7df074cfd96a3869d9c7706e90d71"
     },
     {
       "path": "official/ui/core/src/lib/components/page/page-frame.svelte",
@@ -155,17 +155,17 @@
     {
       "path": "official/ui/core/src/lib/components/page/page-header.svelte",
       "source": "src/lib/components/page/page-header.svelte",
-      "sha256": "2b79d042a2a288f30f36a1aa70e483544433e757f237e3c03534e626dce9b65c"
+      "sha256": "1e353791d63ab23a2eea6eab5bfa611000c614f729bd92848a01c42c85bd6935"
     },
     {
       "path": "official/ui/core/src/lib/components/page/page-title.svelte",
       "source": "src/lib/components/page/page-title.svelte",
-      "sha256": "117f47aabd29b93e175c3c607b531af4007593c596016defb8c9c36cbfb2213a"
+      "sha256": "9456c2f8daaee2709625b6d7921e2e4a98b87e965b051918328b8704a0f5fe9d"
     },
     {
       "path": "official/ui/core/src/lib/components/page/pill-tabs.svelte",
       "source": "src/lib/components/page/pill-tabs.svelte",
-      "sha256": "ef50f099df6a42bcef7dc713bef3beabfdf70681e4208a64cdf940fda699e289"
+      "sha256": "c862329dfb51e73ad4e8b5a91bb412fceb696fae3d01b5466c83dddb0520fbb2"
     },
     {
       "path": "official/ui/core/src/lib/components/page/public-frame.svelte",
@@ -180,7 +180,7 @@
     {
       "path": "official/ui/core/src/lib/components/page/section-header.svelte",
       "source": "src/lib/components/page/section-header.svelte",
-      "sha256": "42dfa153b466a7f71d5a7415eace868d4ee5d94f9084916a44db0bd0af35d7d7"
+      "sha256": "72e4b2f9ad5b62fb743bc80873b84f4351fa7ca504688d67b0dd9e81d3f8ac8e"
     },
     {
       "path": "official/ui/core/src/lib/components/page/status-pill.svelte",
@@ -205,7 +205,7 @@
     {
       "path": "official/ui/core/src/lib/components/records/editors/value-display.svelte",
       "source": "src/lib/components/records/editors/value-display.svelte",
-      "sha256": "80d4bd81f382007f894d937530fedf8c90ad2ab50c3a67e9dedf48ce0e45c95a"
+      "sha256": "005984cc26ccb04ba8fb098769294acc229b541e43f2cfc5fc1b5b34f0448c65"
     },
     {
       "path": "official/ui/core/src/lib/components/records/editors/value-editor.svelte",
@@ -220,12 +220,17 @@
     {
       "path": "official/ui/core/src/lib/components/records/format.ts",
       "source": "src/lib/components/records/format.ts",
-      "sha256": "233519f1b6ffd2b107f2f29755a63683cc0eb2499ccf2853272b12950e9f29b1"
+      "sha256": "5fd6ab1d1b6fa107d208b97d0bd5fdadb5259269cde4eadb19e48eb2d7069cc6"
     },
     {
       "path": "official/ui/core/src/lib/components/records/index.ts",
       "source": "src/lib/components/records/index.ts",
       "sha256": "e3b07fea58a2f9c39095b22af06e67de187fb801c67b7a45d04f50a4ad54dd08"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/records/option-label.svelte",
+      "source": "src/lib/components/records/option-label.svelte",
+      "sha256": "5feeab1e0d0b996a6dd1e3b9ff0d3581a25604b562613ba02952852b50391913"
     },
     {
       "path": "official/ui/core/src/lib/components/records/record-fields.svelte",
@@ -235,17 +240,17 @@
     {
       "path": "official/ui/core/src/lib/components/records/record-highlights.svelte",
       "source": "src/lib/components/records/record-highlights.svelte",
-      "sha256": "fbecce33b47d6a4802ccda5a82a59ebe14d95086a5c8ed0612ce189b91ff890d"
+      "sha256": "7ce92bb6e0392739f415277beb13fb3884ebe6607c0bbd3997db664081320c0e"
     },
     {
       "path": "official/ui/core/src/lib/components/records/record-lists.svelte",
       "source": "src/lib/components/records/record-lists.svelte",
-      "sha256": "86a176fdaf8ff5cab8956bdfdfd9e514a5c6e0c5d59e86085a1e239735c24d08"
+      "sha256": "ad74e2e64c1cc91c8ea898037706451667ef4d9aa25f0c0e8c5d8003f6a72550"
     },
     {
       "path": "official/ui/core/src/lib/components/records/record-page.svelte",
       "source": "src/lib/components/records/record-page.svelte",
-      "sha256": "0ba7c4a032816661c9279de02978259a4cded3ab040793e12ef8fc4f77d5fcc3"
+      "sha256": "013ec6d8bc93bd11f2b9f45e245f25f440d1df77fd5c1f037979c3cf3a33c2b3"
     },
     {
       "path": "official/ui/core/src/lib/components/records/record-timeline.svelte",
@@ -255,12 +260,12 @@
     {
       "path": "official/ui/core/src/lib/components/records/records-board.svelte",
       "source": "src/lib/components/records/records-board.svelte",
-      "sha256": "7c258680609b40c240c173b396af404eb92813c085f8ffd2c98a1e81bc7689ed"
+      "sha256": "ec44804c5a317ef93287ed81a52ff79e1be96ab3ef32d9a6a1ff0582bd09ad38"
     },
     {
       "path": "official/ui/core/src/lib/components/records/records-table.svelte",
       "source": "src/lib/components/records/records-table.svelte",
-      "sha256": "b345768d3fb77cb0264ad69dfd9fa08323ff6815bf4712ab07366e406a8f8a67"
+      "sha256": "10903036e0decc1466264f28c70504dd9736dcf6fd58ab53d73bac11956466b5"
     },
     {
       "path": "official/ui/core/src/lib/components/records/records-toolbar.svelte",
@@ -285,7 +290,7 @@
     {
       "path": "official/ui/core/src/lib/components/records/types.ts",
       "source": "src/lib/components/records/types.ts",
-      "sha256": "e63cf7db04bae0d93859f8a5c84be65d247fc7dfba7d2ef93b6c0f0a3e80e23c"
+      "sha256": "1db198bfa4ed88c2d5b95a5b08cd8657f2a08688d85c145313f3579e811b597f"
     },
     {
       "path": "official/ui/core/src/lib/components/records/view.ts",
@@ -425,7 +430,7 @@
     {
       "path": "official/ui/core/src/lib/components/ui/badge/badge-variants.ts",
       "source": "src/lib/components/ui/badge/badge-variants.ts",
-      "sha256": "eb974da5827ff2428bb7b9d1cb517dd2bf35b031a1a016acdb2c7a4afe1e982e"
+      "sha256": "298a0d074a36aff23fd7d54b12b84141b5bf00ac6b7c300ebec8aff74d4f54b9"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/badge/badge.svelte",
@@ -1090,7 +1095,7 @@
     {
       "path": "official/ui/core/src/lib/components/ui/kbd/kbd.svelte",
       "source": "src/lib/components/ui/kbd/kbd.svelte",
-      "sha256": "5757422db21a999a4b045aca6ff4c5ea1e156d1a363b3876960e565768910168"
+      "sha256": "f7c5059055d8e056ee6597393ec70c15f8544064988769c1ba89116b59a4bb89"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/label/index.ts",
@@ -1675,12 +1680,12 @@
     {
       "path": "official/ui/core/src/lib/shell/area-nav.ts",
       "source": "src/lib/shell/area-nav.ts",
-      "sha256": "07a1ef2ecafd5479d8a90cae81de65d4864fa50eef8652a51c9cc86c5c17d266"
+      "sha256": "17fe44e11617bc5c8c584e04760f5ddceba33da89c58e822a11e2989e4f640e5"
     },
     {
       "path": "official/ui/core/src/lib/shell/company-nav.ts",
       "source": "src/lib/shell/company-nav.ts",
-      "sha256": "4e16d3445e342cb923116f45d81d2997f990ec9fb2637172245f872e0df6ac4c"
+      "sha256": "fe21730fb0e34c7e648003f14e5c5bfe85ca0a45f452c93e64c6c6ae5868fabb"
     },
     {
       "path": "official/ui/core/src/lib/shell/href.ts",
@@ -1690,7 +1695,7 @@
     {
       "path": "official/ui/core/src/lib/shell/module-icon.ts",
       "source": "src/lib/shell/module-icon.ts",
-      "sha256": "33f668d92eada2f00e016707ce259eaf5e8cffe04ea23f09bf4d46cfa762af15"
+      "sha256": "bcf5ec4f7dcee5a742097be27cb1bb76ac787d0e41888c2363d44aea14074cb4"
     },
     {
       "path": "official/ui/core/src/lib/shell/module-tone.ts",
@@ -1780,7 +1785,7 @@
     {
       "path": "official/ui/core/src/lib/voice/voice-dictation.svelte",
       "source": "src/lib/voice/voice-dictation.svelte",
-      "sha256": "b4da79bb598b650edede2882bc469623103719d3131a3a993dc882b22e7555b1"
+      "sha256": "a3c5c578ba54eef9c93035af934f395c02c763156725bcf42e22cf5b28a17238"
     },
     {
       "path": "official/ui/core/src/lib/voice/voice-failure-message.ts",
@@ -1808,6 +1813,7 @@
         "brand_tab_extract",
         "brand_tab_guideline",
         "brand_tab_material",
+        "brand_tab_personas",
         "brand_tab_social",
         "brand_tab_style",
         "calls_agenda_add_point",
@@ -2170,7 +2176,7 @@
       "files": [
         {
           "path": "official/ui/core/src/lib/paraglide/messages/_index.js",
-          "sha256": "a22007fe51b92e1de566287bbef90b0748f99b855cb789bd76a63896851be51f"
+          "sha256": "5f0aadf7d3d5b277989807d5f0d32a4c25edbc815130646cf3ea71aa7e0d86bc"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/ai_usage_billing_line.js",
@@ -2213,12 +2219,16 @@
           "sha256": "f15d0f294c1427b751c9fb056ef0e3c22d40b995abd3ba17b83a075db4003ea7"
         },
         {
+          "path": "official/ui/core/src/lib/paraglide/messages/brand_tab_personas.js",
+          "sha256": "3cf598773985ae4eb2a1646516ae0072e47fb613538867f30552785f7f83b999"
+        },
+        {
           "path": "official/ui/core/src/lib/paraglide/messages/brand_tab_social.js",
           "sha256": "75f681059bc088eb3506055069a17e50b43864f3eec4b4cab610444af1c5a8a6"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/brand_tab_style.js",
-          "sha256": "4aafe48530a5e40854defd8efdd9cd64749f0b56a210241ce12fec7c77bf367b"
+          "sha256": "c9a0aeab8bd8890a0ab6716cf28401cdfe28d0b6ce2e18c5e0c0a526df9f815b"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_add_point.js",
