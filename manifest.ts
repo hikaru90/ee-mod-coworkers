@@ -33,6 +33,11 @@ export const COWORKERS_TOOL_NAMES = [
   'coworkers.event_subscriptions_set',
   'coworkers.matters_list',
   'coworkers.matter_close',
+  'coworkers.procedure_list',
+  'coworkers.procedure_get',
+  'coworkers.procedure_update',
+  'coworkers.procedure_set_enabled',
+  'coworkers.procedure_restore',
   'org.chart',
   'org.set_position',
 ] as const

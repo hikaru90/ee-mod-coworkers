@@ -234,3 +234,13 @@ describe('assembleCoworkerPrompt', () => {
     expect(p).toContain('before Ann Owner (@ann) or Bea Member (@bea) have to step in')
   })
 })
+
+describe('procedures', () => {
+  it('names and one line each, how to open one, and that it permits nothing; none: no section', () => {
+    const p = assembleCoworkerPrompt(input({ procedures: [{ id: 'p1', name: 'Prepare an offer', whenToUse: 'A customer asks for a price.' }] }))
+    expect(p).toContain('- Prepare an offer (p1): A customer asks for a price.')
+    expect(p).toContain('coworkers.procedure_get')
+    expect(p).toContain('knowledge, never permission')
+    expect(assembleCoworkerPrompt(input({ procedures: [] }))).not.toContain('How jobs were done here before')
+  })
+})

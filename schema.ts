@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, check, index, integer, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { boolean, check, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import {
   COWORKER_RUN_STATUSES,
   COWORKER_STOP_REASONS,
@@ -301,4 +301,41 @@ export const coworkerWait = pgTable('coworker_wait', {
   firedBy: text('fired_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   closedAt: timestamp('closed_at', { withTimezone: true }),
+})
+
+/**
+ * How a kind of job is done (migrations/0003_procedures.sql; server/procedures.ts), shared by all
+ * co-workers. Its text is the version with the highest number; earlier ones stay.
+ */
+export const coworkerProcedure = pgTable('coworker_procedure', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  enabled: boolean('enabled').default(true).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+})
+
+export const coworkerProcedureVersion = pgTable(
+  'coworker_procedure_version',
+  {
+    procedureId: uuid('procedure_id')
+      .notNull()
+      .references(() => coworkerProcedure.id, { onDelete: 'cascade' }),
+    number: integer('number').notNull(),
+    name: text('name').notNull(),
+    whenToUse: text('when_to_use').notNull(),
+    steps: text('steps').notNull(),
+    pitfalls: text('pitfalls').notNull(),
+    howToCheck: text('how_to_check').notNull(),
+    /** Written or restored by an admin; else by a co-worker after a job. */
+    byPerson: boolean('by_person').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.procedureId, t.number] })],
+)
+
+/** The tools a run called, in order: names and whether they failed, never what went in or came out. */
+export const coworkerRunSteps = pgTable('coworker_run_steps', {
+  runId: uuid('run_id')
+    .primaryKey()
+    .references(() => coworkerRun.id, { onDelete: 'cascade' }),
+  steps: jsonb('steps').$type<{ tool: string; failed: boolean }[]>().notNull(),
 })

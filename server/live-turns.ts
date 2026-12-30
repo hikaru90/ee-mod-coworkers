@@ -2,14 +2,16 @@ import type { CoworkerRunStore } from './run-store'
 import type { CoworkerWaitStore } from './waits'
 import type { CoworkerView } from './service'
 import { randomUUID } from 'node:crypto'
-import { coworkerPrincipal, type ModuleAgentRuntime, type ModuleAgentRuntimeService, type ModuleAiSource, type OfficialModuleContext } from 'eigen-sdk/official'
+import { coworkerPrincipal, type JsonChatInput, type ModuleAgentRuntime, type ModuleAgentRuntimeService, type ModuleAiSource, type OfficialModuleContext } from 'eigen-sdk/official'
 import type { TypingBoardPort } from './messages-types'
 import { coworkerAgentSource, CoworkerTriggerListener, type MessageFrames } from './agents'
 import { onCoworkersChanged } from './changes'
 import { ChannelMessageSource, CoworkerEventRouter, eventRun, subjectOf, type CoworkerEventRouterDeps } from './events'
 import { SourceEvents, toolReadSource } from './event-sources'
 import { mayRunUnasked } from './limited-tools'
+import { finishedJob } from './learning'
 import { tell, utcDay, type MatterDeps } from './matters'
+import { learnFrom, proceduresFor, type ProcedureDeps } from './procedures'
 import { coworkerAgentId } from './service'
 import { CoworkerTurns, STALE_AFTER_MS, TurnPrompts, type CompanyContext, type CoworkerDirectory, type CoworkerMessages, type CoworkerTurnsDeps } from './turns'
 
@@ -66,7 +68,16 @@ export type ComposeCoworkerTurnsInput = {
   typing: Pick<TypingBoardPort, 'start'>
   /** What co-workers notice by themselves: the router's ports but the run queue, which is the turns' own, and what matters.ts needs. */
   events?: CoworkerEventsInput
+  /** How jobs were done before, and learning from finished ones; absent: neither. */
+  procedures?: ProcedureDeps
 } & Pick<CoworkerTurnsDeps, 'now' | 'threadTurnBudget' | 'heartbeatMs' | 'staleAfterMs'>
+
+/**
+ * A step of the job itself: a company tool by its registry name (`ee` looking around has none, and a name the
+ * model made up may have any shape), without the co-worker's own housekeeping.
+ */
+const isWorkStep = (tool: string) => /^[a-z0-9_]{1,40}\.[a-z0-9_]{1,60}$/.test(tool) && !HOUSEKEEPING.includes(tool)
+const HOUSEKEEPING = ['kernel.tool_search', 'coworkers.wait', 'coworkers.procedure_list', 'coworkers.procedure_get']
 
 const asCoworker = (coworkerId: string) => ({ principal: coworkerPrincipal(coworkerId, coworkerAgentId(coworkerId)), requestId: randomUUID() })
 
@@ -122,6 +133,16 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
     ].join('\n')
   }
   const source = coworkerAgentSource({ listEnabled: () => input.coworkers.listEnabled(), prompts, aiSource: input.aiSource })
+  const tasks: CoworkerTurnsDeps['tasks'] = {
+    get: input.readTask,
+    // tasks.comment as the co-worker itself: permission, audit and the assigner's push like any assignee's comment.
+    comment: async (coworkerId, taskId, body) => {
+      await input.registry.execute('tasks.comment', { task_id: taskId, body }, asCoworker(coworkerId))
+    },
+  }
+  const known = input.procedures
+  /** One job at a time, so that two alike do not both become a new procedure. */
+  let learning: Promise<unknown> = Promise.resolve()
   const turns = new CoworkerTurns({
     aiSource: input.aiSource,
     runs: input.runs,
@@ -136,7 +157,7 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
       reload: async () => {
         await input.runtime.loadAgents(source)
       },
-      dispatch: (agentId, sessionId, text, { onApproval, limited, ...options }) => {
+      dispatch: (agentId, sessionId, text, { onApproval, onStep, limited, ...options }) => {
         // `mayRun` is newer than the vendored types. A core without it would hand the run every tool.
         if (limited && !(input.runtime as { limitsTools?: true }).limitsTools) {
           throw new Error('this core cannot limit the tools of a run, so a co-worker does not look into what it noticed')
@@ -144,8 +165,9 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
         // The runtime tells its sinks which approval a call waits for (engine.ts SurfaceEvent). The SDK
         // types this parameter as undefined; the core hands the runtime through as it is.
         const sinks = {
-          surfaceEvent: (e: { type: string; tool?: string; approvalId?: string }) => {
+          surfaceEvent: (e: { type: string; tool?: string; approvalId?: string; failed?: boolean }) => {
             if (e.type === 'approval.required') onApproval({ approvalId: e.approvalId!, tool: e.tool! })
+            if (e.type === 'tool.finished' && isWorkStep(e.tool!)) onStep({ tool: e.tool!, failed: e.failed === true })
           },
         }
         return input.runtime.dispatchAsAgent(agentId, sessionId, text, sinks as unknown as undefined, { ...options, ...(limited ? { mayRun: mayRunUnasked } : {}) })
@@ -161,11 +183,19 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
     turnCost: input.turnCost,
     inTrace: input.inTrace,
     rhythms: input.rhythms,
-    tasks: {
-      get: input.readTask,
-      // tasks.comment as the co-worker itself: permission, audit and the assigner's push like any assignee's comment.
-      comment: async (coworkerId, taskId, body) => {
-        await input.registry.execute('tasks.comment', { task_id: taskId, body }, asCoworker(coworkerId))
+    tasks,
+    procedures: {
+      near: async (coworkerId, about) => (known ? proceduresFor(known, coworkerId, about) : []),
+      saveSteps: async (runId, steps) => known?.store.saveSteps(runId, steps),
+      finished: async (run, result) =>
+        known ? finishedJob({ steps: known.store, runs: input.runs, waits: input.waits, messages: input.messages, rhythms: input.rhythms, tasks }, run, result) : null,
+      learn: async (job) => {
+        if (!known) throw new Error('no procedures are wired in this process')
+        const mine = learning.then(async () => {
+          console.info('[coworkers] looked at a finished job for a procedure', { runId: job.runId, outcome: await learnFrom(known, job) })
+        })
+        learning = mine.catch(() => {})
+        await mine
       },
     },
     ...(input.now ? { now: input.now } : {}),
@@ -275,6 +305,38 @@ export async function liveEventDeps(agent: ModuleAgentRuntimeService): Promise<C
   }
 }
 
+/** The live ports of the procedures: the store, the embedding model, the three Clef kinds and the writer, each billed to the co-worker. */
+export async function liveProcedureDeps(agent: ModuleAgentRuntimeService): Promise<ProcedureDeps> {
+  const [kinds, { liveProcedureStore }, coworkers, { decisionsOf, embeddingsOf, extractChatContent }, { coworkersContext }] = await Promise.all([
+    import('../decision-kinds'),
+    import('./db-procedure-store'),
+    import('./index'),
+    import('eigen-sdk/official'),
+    import('../context'),
+  ])
+  const ctx = coworkersContext()
+  const decisions = decisionsOf(ctx)
+  const chosen = <C extends string>(kind: string, runId: string, r: { outcome: 'decided'; choice: C } | { outcome: 'pending' | 'observed' }): C => {
+    if (r.outcome !== 'decided') throw new Error(`${kind} is enforced but answered ${r.outcome} for run ${runId}`)
+    return r.choice
+  }
+  return {
+    store: liveProcedureStore,
+    hasBudget: async (id) => (await agent.spentUsdToday(id)) < (await coworkers.getCoworker(id)).dailyCapUsd,
+    embed: (id, texts) => agent.asUser(id, () => embeddingsOf(ctx).embed(id, texts, 'coworkers.procedure_match')),
+    same: async (id, inputs) => {
+      const answers = await agent.asUser(id, () => decisions.pickMany(kinds.coworkerProcedureSame, inputs, { requestedBy: id, subjectUserId: id }))
+      return answers.map((a, i) => chosen('coworkers.procedure_same', inputs[i]!.runId, a) === 'yes')
+    },
+    worth: async (id, input) => chosen('coworkers.procedure_worth', input.runId, await agent.asUser(id, () => decisions.decide(kinds.coworkerProcedureWorth, input, { requestedBy: id }))),
+    write: async (id, messages) => {
+      const chat: JsonChatInput = { userId: id, messages, task: 'coworkers.procedure_write', responseFormat: 'json_object', contentOrigin: 'memory' }
+      return extractChatContent(await agent.asUser(id, () => ctx.llm.chat(chat)))
+    },
+    clean: async (id, input) => chosen('coworkers.procedure_clean', input.runId, await agent.asUser(id, () => decisions.decide(kinds.coworkerProcedureClean, input, { requestedBy: id }))) === 'clean',
+  }
+}
+
 /**
  * The live reply decision (wish 7232634b): coworkers.reply_due, asked in the author's own database
  * session (the call is the assistant's work on their message, billed to them, like event routing).
@@ -307,7 +369,7 @@ export async function startCoworkerTurns(input: {
 }): Promise<CoworkerTurnsHandle> {
   // Messages is an official module loaded at boot: its ports exist once the official modules are in.
   await input.agent.modulesReady()
-  const [{ liveCoworkerMessages, LiveMessagesFrames }, coworkers, { liveCoworkerRunStore }, { liveCompanyContext }, { liveRhythmStore }, { liveReadTask }, { liveCoworkerWaitStore }, events] =
+  const [{ liveCoworkerMessages, LiveMessagesFrames }, coworkers, { liveCoworkerRunStore }, { liveCompanyContext }, { liveRhythmStore }, { liveReadTask }, { liveCoworkerWaitStore }, events, procedures] =
     await Promise.all([
       import('./messages-port'),
       import('./index'),
@@ -317,6 +379,7 @@ export async function startCoworkerTurns(input: {
       import('./task-work'),
       import('./db-wait-store'),
       liveEventDeps(input.agent),
+      liveProcedureDeps(input.agent),
     ])
   const frames = await LiveMessagesFrames.start()
   const handle = composeCoworkerTurns({
@@ -336,6 +399,7 @@ export async function startCoworkerTurns(input: {
     typing: frames.typing,
     replyDue: await liveReplyDue(input.agent),
     events,
+    procedures,
   })
   await handle.reload()
   const unsubscribe = onCoworkersChanged(() => handle.reload())

@@ -98,6 +98,8 @@ beforeEach(() => {
         ],
       }
     }
+    if (tool === 'coworkers.procedure_list') return { procedures: [{ id: 'p1' }] }
+    if (tool === 'coworkers.procedure_get') return { procedure: { id: 'p1' }, versions: [], note: 'n' }
     if (tool === 'coworkers.rhythm_list') {
       return { rhythms: [], targets: [{ id: 'c1', title: '#marketing', kind: 'channel' }] }
     }
@@ -133,12 +135,12 @@ const ev = (form: Record<string, string> = {}, loc = locals) =>
 
 describe('load', () => {
   it('redirects signed-out visitors to /login', async () => {
-    await expect(load({ parent: async () => ({}),  locals: { user: null } } as never)).rejects.toMatchObject({ status: 302 })
+    await expect(load({ url: new URL('http://x/coworkers'), parent: async () => ({}),  locals: { user: null } } as never)).rejects.toMatchObject({ status: 302 })
   })
 
   it('for a member: loads org people and me without calling management tools', async () => {
     roleMock.mockResolvedValue('member')
-    const data = (await load({ parent: async () => ({}),  locals: memberLocals } as never)) as Record<string, unknown>
+    const data = (await load({ url: new URL('http://x/coworkers'), parent: async () => ({}),  locals: memberLocals } as never)) as Record<string, unknown>
     expect(calls.map((c) => [c.user, c.tool])).toEqual([
       ['me', 'org.chart'],
       ['me', 'coworkers.list'],
@@ -158,14 +160,16 @@ describe('load', () => {
   })
 
   it('for an admin/owner: loads people, active coworkers, rhythms, timezone, templates, models, and seats', async () => {
-    const data = (await load({ parent: async () => ({}),  locals } as never)) as Record<string, unknown>
+    const data = (await load({ url: new URL('http://x/coworkers'), parent: async () => ({}),  locals } as never)) as Record<string, unknown>
     expect(calls.map((c) => [c.user, c.tool])).toEqual([
       ['admin1', 'org.chart'],
       ['admin1', 'coworkers.list'],
       ['admin1', 'coworkers.templates'],
+      ['admin1', 'coworkers.procedure_list'],
       ['admin1', 'coworkers.rhythm_list'],
     ])
-    expect(calls[3]!.input).toEqual({ user_id: 'cw1' })
+    expect(data).toMatchObject({ procedures: [{ id: 'p1' }], openProcedure: null })
+    expect(calls[4]!.input).toEqual({ user_id: 'cw1' })
     expect(data.me).toEqual({ id: 'admin1', canManage: true })
     expect((data.coworkers as { id: string }[]).map((c) => c.id)).toEqual(['cw1'])
     expect(data.rhythms).toEqual({
@@ -179,6 +183,29 @@ describe('load', () => {
       { id: 'me', name: 'Ony', kind: 'human' },
       { id: 'cw1', name: 'Mara', kind: 'coworker' },
     ])
+  })
+})
+
+describe('procedures', () => {
+  it('?procedure=<id> opens one with its versions; an id that is not there opens nothing', async () => {
+    const at = async (id: string) => (await load({ url: new URL(`http://x/coworkers?procedure=${id}`), parent: async () => ({}), locals } as never)) as { openProcedure: unknown }
+    expect((await at('p1')).openProcedure).toMatchObject({ procedure: { id: 'p1' }, versions: [] })
+    expect(calls).toContainEqual({ user: 'admin1', tool: 'coworkers.procedure_get', input: { procedure_id: 'p1', include_versions: true } })
+    expect((await at('gone')).openProcedure).toBeNull()
+  })
+
+  it('each button runs its tool; a member is refused', async () => {
+    const text = { name: 'N', when_to_use: 'W', steps: '1. x', pitfalls: '', how_to_check: 'C' }
+    expect(await actions.procedureUpdate(ev({ procedure_id: 'p1', ...text }))).toEqual({ action: 'procedureUpdate', ok: true, userId: 'p1' })
+    await actions.procedureSetEnabled(ev({ procedure_id: 'p1', enabled: 'false' }))
+    await actions.procedureRestore(ev({ procedure_id: 'p1', version: '2' }))
+    expect(calls).toEqual([
+      { user: 'admin1', tool: 'coworkers.procedure_update', input: { procedure_id: 'p1', ...text } },
+      { user: 'admin1', tool: 'coworkers.procedure_set_enabled', input: { procedure_id: 'p1', enabled: false } },
+      { user: 'admin1', tool: 'coworkers.procedure_restore', input: { procedure_id: 'p1', version: 2 } },
+    ])
+    roleMock.mockResolvedValue('member')
+    await expect(actions.procedureRestore(ev({ procedure_id: 'p1', version: '1' }, memberLocals))).rejects.toMatchObject({ status: 403 })
   })
 })
 

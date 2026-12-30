@@ -12,6 +12,7 @@ import { assembleCoworkerPrompt, coworkerTurnInput, type CoworkerPromptInput, ty
 import { decideClaim, isThreadTurn, isWakeRun } from './run-store'
 import { coworkerRunSessionId, coworkerSessionId, coworkerTaskSessionId, coworkerTriggerFor, TASK_COMMENT_KEY, threadRootOf } from './triggers'
 import type { MatterRow } from './matters'
+import type { FinishedJob, RunStep } from './procedures'
 import { eventIdOf } from './events'
 import { limitOf, newWait, releaseWaits, WAIT_MAX_DAYS, WAKE_LIMIT, type CoworkerWaitRow, type CoworkerWaitStore } from './waits'
 
@@ -57,6 +58,9 @@ import { limitOf, newWait, releaseWaits, WAIT_MAX_DAYS, WAKE_LIMIT, type Coworke
  * and so is every run that continues it until a person answers. What it writes is not posted here: it
  * goes to matters.ts, which tells the person the co-worker answers to now, later or not at all. When it
  * fails or stops, the run log says why and nobody gets a message.
+ *
+ * Procedures (procedures.ts): a prompt names the few that are near to the turn's job, and a finished job
+ * may become one, in the background after the run has ended. Neither ever stops or fails a turn.
  */
 
 export const THREAD_TURN_BUDGET = 8
@@ -76,7 +80,7 @@ export type CoworkerDirectory = {
 export type CoworkerAgents = {
   /** Re-reads the enabled co-workers into the runtime (model, cap, prompt function). */
   reload(): Promise<void>
-  dispatch(agentId: string, sessionId: string, input: string, options: { requestedBy?: string; turnId: string; /** Nobody asked for this run: it may only read and prepare. */ limited: boolean; onApproval(approval: { approvalId: string; tool: string }): void }): Promise<string>
+  dispatch(agentId: string, sessionId: string, input: string, options: { requestedBy?: string; turnId: string; /** Nobody asked for this run: it may only read and prepare. */ limited: boolean; onApproval(approval: { approvalId: string; tool: string }): void; /** A tool call ended. */ onStep(step: RunStep): void }): Promise<string>
 }
 
 /** The assembled prompt of each running turn, by session, for the agent's `instructions` function. */
@@ -146,6 +150,15 @@ export type CoworkerTurnsDeps = {
     read(coworkerId: string, matter: Pick<MatterRow, 'kind' | 'subjectId'>, eventId: string): Promise<string | null>
     /** Clef decides whether the person hears of it: told, held for later, or nothing. */
     tell(view: CoworkerView, matterId: string, text: string): Promise<'told' | 'held' | 'silent'>
+  }
+  procedures: {
+    /** The procedures a turn's prompt names, nearest to what it is about. */
+    near(coworkerId: string, about: string): Promise<{ id: string; name: string; whenToUse: string }[]>
+    /** Keeps the tools a run called with the run (its job may go on in another one). */
+    saveSteps(runId: string, steps: readonly RunStep[]): Promise<void>
+    /** The job this run finished, when the co-workers may learn from it (learning.ts); else null. */
+    finished(run: CoworkerRunRow, result: string): Promise<FinishedJob | null>
+    learn(job: FinishedJob): Promise<void>
   }
   now?: () => Date
   threadTurnBudget?: number
@@ -490,7 +503,7 @@ export class CoworkerTurns {
       sessionId = woken[0]?.sessionId ?? sessionId
       if (!matter) stopTyping = this.deps.typing({ conversationId: c.id, threadRootId: run.threadRootId, userId: run.coworkerUserId })
       await this.deps.agents.reload()
-      const prompt = await this.withJob(run, woken, await this.promptInput(run, view, c, thread, turnsUsed, null, matter))
+      const prompt = await this.withProcedures(run, await this.withJob(run, woken, await this.promptInput(run, view, c, thread, turnsUsed, null, matter)))
       this.deps.prompts.set(sessionId, assembleCoworkerPrompt(prompt))
       promptSet = true
       let reply: string
@@ -520,6 +533,7 @@ export class CoworkerTurns {
         return
       }
       await this.finish(run, { status: 'done', costUsd })
+      await this.learn(run, reply)
     } catch (err) {
       console.error('[coworkers] a co-worker turn failed', { runId: run.id, err })
       await this.finish(run, { status: 'failed', stopReason: 'turn_error', error: errorText(err) })
@@ -535,6 +549,7 @@ export class CoworkerTurns {
   /** The turn's model call. A call that has to wait for a person's approval becomes a wait of its job at once. */
   private async dispatchTurn(run: CoworkerRunRow, agentId: string, sessionId: string, prompt: CoworkerPromptInput): Promise<string> {
     const recorded: Promise<unknown>[] = []
+    const steps: RunStep[] = []
     this.active.set(sessionId, run)
     try {
       return await this.deps.inTrace(run.id, () =>
@@ -542,6 +557,7 @@ export class CoworkerTurns {
           ...(run.requestedByUserId ? { requestedBy: run.requestedByUserId } : {}),
           turnId: run.id,
           limited: run.matterId !== null,
+          onStep: (step) => steps.push(step),
           onApproval: ({ approvalId, tool }) => {
             recorded.push(
               this.deps.waits
@@ -552,8 +568,38 @@ export class CoworkerTurns {
         }),
       )
     } finally {
+      // Nothing is learned from what a co-worker noticed by itself.
+      if (run.matterId === null && steps.length > 0) {
+        recorded.push(this.deps.procedures.saveSteps(run.id, steps).catch((err: unknown) => console.error('[coworkers] keeping the steps of a run failed', { runId: run.id, err })))
+      }
       await Promise.all(recorded)
       this.active.delete(sessionId)
+    }
+  }
+
+  /** The prompt with the procedures near to what the turn is about. A turn works without them: a failure is logged. */
+  private async withProcedures(run: CoworkerRunRow, prompt: CoworkerPromptInput): Promise<CoworkerPromptInput> {
+    const { task, trigger, woken } = prompt
+    const about = [
+      ...(task ? [task.title, task.context] : []),
+      ...(trigger.continuing ? (woken ?? []).flatMap((w) => (w.note ? [w.note] : [])) : [trigger.body]),
+    ].join('\n')
+    try {
+      return { ...prompt, procedures: await this.deps.procedures.near(run.coworkerUserId, about) }
+    } catch (err) {
+      console.error('[coworkers] finding the procedures for a turn failed; it runs without them', { runId: run.id, err })
+      return prompt
+    }
+  }
+
+  /** Whether the job is finished is read now, before its waits are released; the learning runs in the background. */
+  private async learn(run: CoworkerRunRow, reply: string): Promise<void> {
+    const failed = (err: unknown) => console.error('[coworkers] learning from a finished job failed; nothing was stored', { runId: run.id, err })
+    try {
+      const job = await this.deps.procedures.finished(run, reply)
+      if (job) void this.track(this.deps.procedures.learn(job).catch(failed))
+    } catch (err) {
+      failed(err)
     }
   }
 
@@ -809,7 +855,7 @@ export class CoworkerTurns {
       }
       await this.deps.agents.reload()
       // A check-in and an event run start fresh; an earlier turn in their conversation is not their own.
-      const prompt = run.triggerKind !== 'assignment' ? prepared.prompt : await this.withJob(run, woken, prepared.prompt)
+      const prompt = await this.withProcedures(run, run.triggerKind !== 'assignment' ? prepared.prompt : await this.withJob(run, woken, prepared.prompt))
       this.deps.prompts.set(prepared.sessionId, assembleCoworkerPrompt(prompt))
       sessionId = prepared.sessionId
       const agentId = view.agentId
@@ -846,6 +892,7 @@ export class CoworkerTurns {
       const where = posted ? { threadRootId: posted.id } : {}
       await this.finish(run, { status: 'done', costUsd, ...where })
       await this.afterWork({ ...run, ...where }, view, null)
+      await this.learn(run, reply)
     } catch (err) {
       console.error('[coworkers] a co-worker work turn failed', { runId: run.id, err })
       await this.finish(run, { status: 'failed', stopReason: 'turn_error', error: errorText(err) })

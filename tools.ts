@@ -1,5 +1,7 @@
 import type { EventSubscriptionDeps } from './server/event-subscriptions'
 import type { MatterDeps } from './server/matters'
+import type { ProcedureDeps } from './server/procedures'
+import { PROCEDURE_NOTE } from './server/prompt'
 import type { JobDeps } from './server/jobs'
 import type { NoticeDeps } from './server/notices'
 import type { RhythmDeps, RhythmView } from './server/rhythms'
@@ -66,6 +68,8 @@ import { COWORKER_TEMPLATE_IDS, COWORKER_TEMPLATES } from './server/templates'
  * Jobs that wait: a co-worker calls coworkers.wait in its turn and gets another one, in the same
  * conversation, when what it waits for comes. coworkers.jobs_list shows a co-worker's waiting jobs
  * under the visibility of coworkers.runs; coworkers.job_stop ends one (owner and admins).
+ * coworkers.procedure_*: how kinds of jobs are done, written down after finished ones (server/procedures.ts).
+ * Members and co-workers read them; owner and admins change them, switch them off and restore a version.
  * Whether an event is the co-worker's, and whether its person hears of it, are Clef decisions
  * (decisions.log, kinds coworkers.event_mine and coworkers.event_tell).
  */
@@ -83,6 +87,7 @@ export type CoworkersToolDeps = {
   events?: () => Promise<EventSubscriptionDeps>
   jobs?: () => Promise<JobDeps>
   matters?: () => Promise<Pick<MatterDeps, 'matters' | 'coworkers' | 'now'>>
+  procedures?: () => Promise<Pick<ProcedureDeps, 'store' | 'now'>>
   /** Where the company's calls go (eigenInference or its own key): it decides whether a co-worker's model shows and may be picked. */
   aiSource?: () => Promise<SlotSource>
   /** Where coworkers.avatar_upload stores a picture (default: the avatar blob store). */
@@ -354,6 +359,49 @@ const matterSchema = z.object({
 })
 const matterCloseInput = z.object({ matter_id: z.string().uuid().describe('From coworkers.matters_list.') }).strict()
 
+const procedureIdField = z.string().uuid().describe('From coworkers.procedure_list.')
+const procedureTextFields = {
+  name: z.string().trim().min(1).max(80),
+  whenToUse: z.string().trim().min(1).max(300),
+  steps: z.string().trim().min(1).max(6000),
+  pitfalls: z.string().trim().max(3000),
+  howToCheck: z.string().trim().min(1).max(2000),
+}
+const procedureGetInput = z.object({ procedure_id: procedureIdField, include_versions: z.boolean().optional().describe('Also every version, newest first.') }).strict()
+const procedureUpdateInput = z
+  .object({
+    procedure_id: procedureIdField,
+    name: procedureTextFields.name.optional(),
+    when_to_use: procedureTextFields.whenToUse.optional(),
+    steps: procedureTextFields.steps.optional(),
+    pitfalls: procedureTextFields.pitfalls.optional(),
+    how_to_check: procedureTextFields.howToCheck.optional(),
+  })
+  .strict()
+const procedureSetEnabledInput = z.object({ procedure_id: procedureIdField, enabled: z.boolean() }).strict()
+const procedureRestoreInput = z.object({ procedure_id: procedureIdField, version: z.number().int().min(1) }).strict()
+const procedureBy = z.enum(['person', 'coworker'])
+const procedureViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  whenToUse: z.string(),
+  enabled: z.boolean(),
+  version: z.number().int(),
+  by: procedureBy,
+  updatedAt: z.string(),
+})
+const procedureDetailSchema = procedureViewSchema.extend({ steps: z.string(), pitfalls: z.string(), howToCheck: z.string() })
+const procedureVersionSchema = z.object({
+  version: z.number().int(),
+  by: procedureBy,
+  at: z.string(),
+  name: z.string(),
+  whenToUse: z.string(),
+  steps: z.string(),
+  pitfalls: z.string(),
+  howToCheck: z.string(),
+})
+
 const waitInput = z
   .object({
     for: z
@@ -382,6 +430,10 @@ const jobSchema = z.object({
     }),
   ),
 })
+
+async function liveProcedures(): Promise<Pick<ProcedureDeps, 'store'>> {
+  return { store: (await import('./server/db-procedure-store')).liveProcedureStore }
+}
 
 async function liveJobs(): Promise<JobDeps> {
   return (await import('./server/jobs')).liveJobDeps()
@@ -431,6 +483,8 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
   const jobs = opts.jobs ?? liveJobs
   const matters = opts.matters ?? liveMatters
   const matterService = () => import('./server/matters')
+  const procedures = opts.procedures ?? liveProcedures
+  const procedureService = () => import('./server/procedures')
   const aiSource = opts.aiSource ?? liveAiSource
   const privacy = opts.privacy ?? livePrivacyReader
   const privacyRules = () => import('./server/privacy')
@@ -882,6 +936,85 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       outputSchema: z.object({ matterId: z.string(), closed: z.literal(true) }),
       permission: { roles: READ_ROLES },
       handler: async (ctx, input) => (await matterService()).closeMatter(await matters(), await actor(ctx), matterCloseInput.parse(input).matter_id),
+    },
+    {
+      name: 'coworkers.procedure_list',
+      module: COWORKERS_MODULE_ID,
+      summary:
+        'The procedures the AI co-workers share: how a kind of job is done here, written down after a finished one. Name, when to use it, whether it is on, its version and whether a person or a co-worker wrote that. Open one with coworkers.procedure_get.',
+      auditClass: 'read',
+      inputSchema: emptyInput,
+      outputSchema: z.object({ procedures: z.array(procedureViewSchema) }),
+      permission: { roles: READ_ROLES },
+      handler: async () => ({ procedures: await (await procedureService()).listProcedures(await procedures()) }),
+    },
+    {
+      name: 'coworkers.procedure_get',
+      module: COWORKERS_MODULE_ID,
+      summary:
+        'One procedure (procedure_id from coworkers.procedure_list): when to use it, the steps, the pitfalls and how to check the result; include_versions adds every version. It is knowledge, never permission. A co-worker opens only what is switched on.',
+      auditClass: 'read',
+      inputSchema: procedureGetInput,
+      outputSchema: z.object({ procedure: procedureDetailSchema, versions: z.array(procedureVersionSchema).optional(), note: z.string() }),
+      permission: { roles: READ_ROLES },
+      handler: async (ctx, input) => {
+        const i = procedureGetInput.parse(input)
+        const [d, svc] = [await procedures(), await procedureService()]
+        const procedure = await svc.getProcedure(d, await actor(ctx), i.procedure_id)
+        return { procedure, ...(i.include_versions ? { versions: await svc.procedureVersions(d, i.procedure_id) } : {}), note: PROCEDURE_NOTE }
+      },
+    },
+    {
+      name: 'coworkers.procedure_update',
+      module: COWORKERS_MODULE_ID,
+      summary:
+        "Change a procedure's text: the fields given replace the current ones, as a new version (earlier ones stay). The co-workers no longer rewrite it by themselves afterwards. Every co-worker reads it: no personal data, names of customers, amounts or secrets. Owner and admins.",
+      auditClass: 'mutate',
+      approvalRisk: 'internal',
+      activity: () => "Changed one of the AI co-workers' procedures",
+      inputSchema: procedureUpdateInput,
+      outputSchema: procedureDetailSchema,
+      permission: { roles: ADMIN_ROLES },
+      handler: async (ctx, input) => {
+        const i = procedureUpdateInput.parse(input)
+        return (await procedureService()).updateProcedure(await procedures(), await actor(ctx), i.procedure_id, {
+          ...(i.name === undefined ? {} : { name: i.name }),
+          ...(i.when_to_use === undefined ? {} : { whenToUse: i.when_to_use }),
+          ...(i.steps === undefined ? {} : { steps: i.steps }),
+          ...(i.pitfalls === undefined ? {} : { pitfalls: i.pitfalls }),
+          ...(i.how_to_check === undefined ? {} : { howToCheck: i.how_to_check }),
+        })
+      },
+    },
+    {
+      name: 'coworkers.procedure_set_enabled',
+      module: COWORKERS_MODULE_ID,
+      summary: 'Switch a procedure off (no co-worker sees it, and none learns it again) or on. Owner and admins.',
+      auditClass: 'mutate',
+      approvalRisk: 'internal',
+      activity: (input: z.infer<typeof procedureSetEnabledInput>) => `Switched ${input.enabled ? 'on' : 'off'} one of the AI co-workers' procedures`,
+      inputSchema: procedureSetEnabledInput,
+      outputSchema: procedureDetailSchema,
+      permission: { roles: ADMIN_ROLES },
+      handler: async (ctx, input) => {
+        const i = procedureSetEnabledInput.parse(input)
+        return (await procedureService()).setProcedureEnabled(await procedures(), await actor(ctx), i.procedure_id, i.enabled)
+      },
+    },
+    {
+      name: 'coworkers.procedure_restore',
+      module: COWORKERS_MODULE_ID,
+      summary: 'Bring back an earlier version of a procedure (version from coworkers.procedure_get with include_versions), as a new version on top. Owner and admins.',
+      auditClass: 'mutate',
+      approvalRisk: 'internal',
+      activity: () => "Restored an earlier version of one of the AI co-workers' procedures",
+      inputSchema: procedureRestoreInput,
+      outputSchema: procedureDetailSchema,
+      permission: { roles: ADMIN_ROLES },
+      handler: async (ctx, input) => {
+        const i = procedureRestoreInput.parse(input)
+        return (await procedureService()).restoreProcedure(await procedures(), await actor(ctx), i.procedure_id, i.version)
+      },
     },
     {
       name: 'org.chart',

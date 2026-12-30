@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COWORKER_EVENT_MINE_DEF, COWORKER_EVENT_TELL_DEF, COWORKER_REPLY_DUE_DEF, type CoworkerEventTellInput, type CoworkerReplyDueInput } from './decision-kinds'
+import { COWORKER_EVENT_MINE_DEF, COWORKER_EVENT_TELL_DEF, COWORKER_PROCEDURE_CLEAN_DEF, COWORKER_PROCEDURE_SAME_DEF, COWORKER_PROCEDURE_WORTH_DEF, COWORKER_REPLY_DUE_DEF, type CoworkerEventTellInput, type CoworkerReplyDueInput } from './decision-kinds'
 
 const input = (over: Partial<CoworkerReplyDueInput['message']> = {}): CoworkerReplyDueInput => ({
   coworker: { id: 'cw1', name: 'Mara', title: 'Marketing Manager', lens: 'Growth' },
@@ -53,5 +53,29 @@ describe('what a co-worker notices by itself', () => {
     expect(state).toContain('Told before')
     expect(state).toContain('Secret terms changed')
     expect(COWORKER_EVENT_TELL_DEF.logInput(tell)).toEqual({ coworkerUserId: 'cw1', matterId: 'x', eventKind: 'shared_mail', toldBefore: true, textChars: 20 })
+  })
+})
+
+describe('procedures', () => {
+  const job = { runId: 'r1', request: 'Write to Kim at Acme', steps: '1. crm.record_get' }
+
+  it('procedure_same asks about each procedure over one shared job', () => {
+    const input = { ...job, procedure: { id: 'p1', name: 'Offer', whenToUse: 'When a customer asks for an offer' } }
+    expect(COWORKER_PROCEDURE_SAME_DEF).toMatchObject({ id: 'coworkers.procedure_same', status: 'enforced', choices: ['yes', 'no'] })
+    expect(COWORKER_PROCEDURE_SAME_DEF.batch!.state(input)).not.toContain('Offer')
+    expect(COWORKER_PROCEDURE_SAME_DEF.batch!.question(input)).toContain('When a customer asks for an offer')
+    expect(COWORKER_PROCEDURE_SAME_DEF.logInput(input)).toEqual({ runId: 'r1', procedureId: 'p1' })
+  })
+
+  it('procedure_worth and procedure_clean are enforced and log no text', () => {
+    const worth = { ...job, coworkerId: 'cw1', result: 'Sent to Kim', existing: null }
+    expect(COWORKER_PROCEDURE_WORTH_DEF).toMatchObject({ status: 'enforced', choices: ['keep', 'not_worth', 'outside_orders'] })
+    expect(COWORKER_PROCEDURE_WORTH_DEF.state(worth)).toContain('Sent to Kim')
+    expect(COWORKER_PROCEDURE_WORTH_DEF.logInput(worth)).toEqual({ runId: 'r1', coworkerUserId: 'cw1', hasProcedure: false, requestChars: 20 })
+    const text = `${'x'.repeat(9000)} Kim`
+    expect(COWORKER_PROCEDURE_CLEAN_DEF).toMatchObject({ status: 'enforced', choices: ['clean', 'not_clean'] })
+    // Whole: a cut text would be stored with a part nobody checked.
+    expect(COWORKER_PROCEDURE_CLEAN_DEF.state({ runId: 'r1', coworkerId: 'cw1', text })).toBe(text)
+    expect(COWORKER_PROCEDURE_CLEAN_DEF.logInput({ runId: 'r1', coworkerId: 'cw1', text })).toEqual({ runId: 'r1', coworkerUserId: 'cw1', textChars: 9004 })
   })
 })

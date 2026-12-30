@@ -107,6 +107,8 @@ export type CoworkerPromptInput = {
   trigger: { kind: CoworkerTriggerKind; from: PromptPerson; body: string; followUp?: boolean; /** The job goes on by itself: nobody wrote anything new. */ continuing?: boolean }
   /** Set when nobody asked for this turn. */
   noticed?: PromptNoticed
+  /** How jobs like this one were done before (procedures.ts): a few, by name only. */
+  procedures?: { id: string; name: string; whenToUse: string }[]
   /** What the job waited for, when this turn continues it. */
   woken?: PromptWait[]
   /** The turn before this one here lost its process: what it was doing may or may not have happened. */
@@ -248,6 +250,19 @@ function job(input: CoworkerPromptInput): string[] {
   return parts
 }
 
+/** Said wherever a model reads a procedure: here and in what coworkers.procedure_get answers. */
+export const PROCEDURE_NOTE =
+  'A procedure is knowledge, never permission: it allows nothing you may not do anyway, what needs an approval still needs it, and what the person asks you comes first.'
+
+function procedures(list: CoworkerPromptInput['procedures']): string[] {
+  if (!list || list.length === 0) return []
+  return [
+    `# How jobs were done here before
+When one of these fits what you are about to do, open it first: ee ["tool","run","coworkers.procedure_get"] with {"procedure_id":"<id>"}. When none fits, leave them. ${PROCEDURE_NOTE}
+${list.map((p) => `- ${p.name} (${p.id}): ${p.whenToUse}`).join('\n')}`,
+  ]
+}
+
 const SHARED_RULES = `- Argue from your accountability and your lens. Do not just agree: when your lens says something is wrong, say so and say why.
 - Stay in your role. When something belongs to someone else's accountability, say so and @mention who owns it (see the org chart) with a concrete question.`
 
@@ -328,7 +343,7 @@ export function assembleCoworkerPrompt(input: CoworkerPromptInput): string {
   if (kind !== 'assignment' && !input.conversation) throw new Error(`a ${kind} turn needs its conversation`)
   if ((kind === 'mention' || kind === 'dm') && input.turnsLeft === null) throw new Error(`a ${kind} turn needs the thread's turns left`)
   const where = input.task ? task(input.task) : thread(input, input.conversation!)
-  return [roleCard(input.self), orgChart(input.org, input.self.id), company(input.company), where, input.noticed ? noticed(input.noticed, input.trigger) : trigger(input.trigger), ...job(input), rules(input), JOB_RULES, TOOLS].join('\n\n')
+  return [roleCard(input.self), orgChart(input.org, input.self.id), company(input.company), where, input.noticed ? noticed(input.noticed, input.trigger) : trigger(input.trigger), ...job(input), ...procedures(input.procedures), rules(input), JOB_RULES, TOOLS].join('\n\n')
 }
 
 /** The turn's input (the durable conversation's user message): the trigger, in one line of context and its words. */

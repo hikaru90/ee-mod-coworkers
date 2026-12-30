@@ -1,4 +1,5 @@
 import type { RhythmTarget, RhythmView } from '../../server/rhythms'
+import type { ProcedureDetail, ProcedureVersionView, ProcedureView } from '../../server/procedures'
 import type { CoworkerView } from '../../server/service'
 import type { CoworkerTemplate } from '../../server/templates'
 import { error, redirect } from '@sveltejs/kit'
@@ -35,9 +36,11 @@ async function requireManager(event: { request: Request; locals: { user?: { id: 
 }
 
 export type CoworkerRhythms = { rhythms: RhythmView[]; targets: RhythmTarget[] }
+/** The procedure `?procedure=<id>` opens, with its versions. */
+export type OpenProcedure = { procedure: ProcedureDetail; versions: ProcedureVersionView[] }
 export type SeatOption = { id: string; name: string; kind: 'human' | 'coworker' }
 
-export const load = (async ({ locals, parent }) => {
+export const load = (async ({ locals, parent, url }) => {
   // Layout loads finish inside the request before this load may redirect (round 6 X3b).
   await parent()
   const user = locals.user
@@ -74,14 +77,22 @@ export const load = (async ({ locals, parent }) => {
       templates: [] as CoworkerTemplate[],
       models: [] as ChatModelOption[],
       seats: [] as SeatOption[],
+      procedures: [] as ProcedureView[],
+      openProcedure: null as OpenProcedure | null,
     }
   }
 
-  const [list, templates, timeZone] = await Promise.all([
+  const procedureId = url.searchParams.get('procedure')
+  const [list, templates, timeZone, { procedures }] = await Promise.all([
     loadRun<{ coworkers: CoworkerView[] }>(user, 'coworkers.list', {}),
     run<{ templates: CoworkerTemplate[] }>(user, 'coworkers.templates', {}),
     _coworkersPageDeps.timeZone(user.id),
+    run<{ procedures: ProcedureView[] }>(user, 'coworkers.procedure_list', {}),
   ])
+  // An id the list does not hold (an old link) opens nothing.
+  const openProcedure = procedures.some((p) => p.id === procedureId)
+    ? await run<OpenProcedure>(user, 'coworkers.procedure_get', { procedure_id: procedureId, include_versions: true })
+    : null
   const coworkers = list.coworkers.filter((c) => c.removedAt === null)
   const rhythms: Record<string, CoworkerRhythms> = {}
   for (const c of coworkers) {
@@ -97,6 +108,8 @@ export const load = (async ({ locals, parent }) => {
     templates: templates.templates,
     models: await _coworkersPageDeps.chatModels(),
     seats: people.map((p): SeatOption => ({ id: p.id, name: p.name, kind: p.kind })),
+    procedures,
+    openProcedure,
   }
 }) satisfies PageServerLoad
 
@@ -110,6 +123,9 @@ type ManageAction =
   | 'rhythmUpdate'
   | 'rhythmDelete'
   | 'rhythmRunNow'
+  | 'procedureUpdate'
+  | 'procedureSetEnabled'
+  | 'procedureRestore'
 
 const ATTEMPTED: Record<ManageAction, string> = {
   create: 'Creating an AI co-worker (AI Co-workers)',
@@ -121,6 +137,9 @@ const ATTEMPTED: Record<ManageAction, string> = {
   rhythmUpdate: 'Changing an AI co-worker’s rhythm (AI Co-workers)',
   rhythmDelete: 'Deleting an AI co-worker’s rhythm (AI Co-workers)',
   rhythmRunNow: 'Running an AI co-worker’s rhythm now (AI Co-workers)',
+  procedureUpdate: 'Changing a procedure (AI Co-workers)',
+  procedureSetEnabled: 'Switching a procedure on or off (AI Co-workers)',
+  procedureRestore: 'Restoring an earlier version of a procedure (AI Co-workers)',
 }
 
 const TOOL: Record<ManageAction, string> = {
@@ -133,6 +152,9 @@ const TOOL: Record<ManageAction, string> = {
   rhythmUpdate: 'coworkers.rhythm_update',
   rhythmDelete: 'coworkers.rhythm_delete',
   rhythmRunNow: 'coworkers.rhythm_run_now',
+  procedureUpdate: 'coworkers.procedure_update',
+  procedureSetEnabled: 'coworkers.procedure_set_enabled',
+  procedureRestore: 'coworkers.procedure_restore',
 }
 
 function rhythmInput(form: FormData): Record<string, unknown> {
@@ -169,6 +191,19 @@ function inputFor(action: ManageAction, form: FormData): Record<string, unknown>
     case 'rhythmDelete':
     case 'rhythmRunNow':
       return { rhythm_id: field(form, 'rhythm_id') }
+    case 'procedureUpdate':
+      return {
+        procedure_id: field(form, 'procedure_id'),
+        name: field(form, 'name'),
+        when_to_use: field(form, 'when_to_use'),
+        steps: field(form, 'steps'),
+        pitfalls: field(form, 'pitfalls'),
+        how_to_check: field(form, 'how_to_check'),
+      }
+    case 'procedureSetEnabled':
+      return { procedure_id: field(form, 'procedure_id'), enabled: field(form, 'enabled') === 'true' }
+    case 'procedureRestore':
+      return { procedure_id: field(form, 'procedure_id'), version: Number(field(form, 'version')) }
   }
 }
 
@@ -177,7 +212,8 @@ function manage(action: ManageAction) {
     const { user } = await requireManager(event)
     const form = await event.request.formData()
     const input = inputFor(action, form)
-    const userId = action === 'create' ? undefined : field(form, 'user_id')
+    // The row the answer belongs to: a co-worker, or a procedure.
+    const userId = action === 'create' ? undefined : form.has('procedure_id') ? field(form, 'procedure_id') : field(form, 'user_id')
     return runAction(
       action,
       { attempted: ATTEMPTED[action], tool: TOOL[action], input, userId, log: 'coworkers', locale: await readerLocale(event) },
@@ -215,4 +251,7 @@ export const actions = {
   rhythmUpdate: manage('rhythmUpdate'),
   rhythmDelete: manage('rhythmDelete'),
   rhythmRunNow: manage('rhythmRunNow'),
+  procedureUpdate: manage('procedureUpdate'),
+  procedureSetEnabled: manage('procedureSetEnabled'),
+  procedureRestore: manage('procedureRestore'),
 } satisfies Actions

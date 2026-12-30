@@ -14,7 +14,7 @@ describe('mayRunUnasked', () => {
   it('nothing that sends, changes, deletes, assigns, posts or shares', () => {
     for (const name of [
       'email.mail_send', 'email.draft_send', 'email.draft_update', 'email.draft_delete', 'messages.post', 'messages.open_dm', 'tasks.assign', 'tasks.complete',
-      'drive.set_sharing', 'drive.write_text', 'crm.record_update', 'calendar.create_event', 'memory.capture_thought', 'coworkers.matter_close', 'kernel.approvals_decide',
+      'drive.set_sharing', 'drive.write_text', 'crm.record_update', 'calendar.create_event', 'memory.capture_thought', 'coworkers.matter_close', 'coworkers.procedure_update', 'kernel.approvals_decide',
     ]) {
       expect(may(name, 'mutate')).toBe(false)
       expect(may(name, 'external')).toBe(false)

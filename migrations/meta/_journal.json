@@ -15,6 +15,13 @@
       "when": 1798600000002,
       "tag": "0002_noticing",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798600000003,
+      "tag": "0003_procedures",
+      "breakpoints": true
     }
   ]
 }
