@@ -31,6 +31,7 @@ describe('the thread budget', () => {
       taskId: null,
       triggerKey: null,
       delegationChain: [],
+      matterId: null,
       ...extra,
     })
     const done = Array.from({ length: 8 }, (_, i) => run(`d${i}`, i % 2 ? 'gtm' : 'mkt', 10 + i, { status: 'done', startedAt: at(10 + i) }))

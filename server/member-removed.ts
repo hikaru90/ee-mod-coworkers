@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { coworkerEventObservation, coworkerEventSubscription, coworkerRhythm, coworkerRun, coworkerRunNotice, coworkerWait } from '../schema'
+import { coworkerEventLimit, coworkerEventObservation, coworkerEventSubscription, coworkerMatter, coworkerRhythm, coworkerRun, coworkerRunNotice, coworkerWait } from '../schema'
 import type { CoworkersDb } from './db'
 
 /**
@@ -10,7 +10,7 @@ import type { CoworkersDb } from './db'
  *    co-worker's, its rhythms, runs (their notices go with them), event subscriptions and observations.
  *  - ON DELETE SET NULL: runs they asked for keep their row, without the requester
  *    (coworker_run.requested_by_user_id).
- * The jobs' waits (coworker_wait) follow the same two rules.
+ * The jobs' waits (coworker_wait) follow the same two rules; a co-worker's matters and its limit go with it.
  * Nothing else in mod_coworkers names a user (created_by, updated_by and the route's author are
  * plain text, never a reference).
  */
@@ -22,6 +22,8 @@ export async function forgetMember(db: CoworkersDb, memberId: string): Promise<v
     await tx.delete(coworkerWait).where(eq(coworkerWait.coworkerUserId, memberId))
     await tx.delete(coworkerEventObservation).where(eq(coworkerEventObservation.coworkerUserId, memberId))
     await tx.delete(coworkerEventSubscription).where(eq(coworkerEventSubscription.coworkerUserId, memberId))
+    await tx.delete(coworkerMatter).where(eq(coworkerMatter.coworkerUserId, memberId))
+    await tx.delete(coworkerEventLimit).where(eq(coworkerEventLimit.coworkerUserId, memberId))
     await tx.delete(coworkerRun).where(eq(coworkerRun.coworkerUserId, memberId))
     await tx.delete(coworkerRhythm).where(eq(coworkerRhythm.coworkerUserId, memberId))
   })

@@ -28,7 +28,7 @@ const nowOf = (d: JobDeps) => (d.now ? d.now() : new Date())
 export async function waitForJob(
   d: JobDeps,
   ctx: ToolContext,
-  input: { kind: 'reply' | 'mail_answer' | 'date'; note: string; until?: Date; messageId?: string },
+  input: { kind: 'reply' | 'mail_answer' | 'sign_in' | 'date'; note: string; until?: Date; messageId?: string },
 ): Promise<{ jobId: string; waitingFor: CoworkerWaitRow['kind']; until: string }> {
   const sessionId = ctx.conversation?.sessionId
   const run = ctx.principal.kind === 'coworker' && sessionId ? d.activeRun(sessionId) : null

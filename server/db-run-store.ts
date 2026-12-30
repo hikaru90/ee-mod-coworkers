@@ -14,6 +14,8 @@ import { coworkerRun, coworkerRunNotice } from '../schema'
 export const COWORKER_THREAD_LOCK_NAMESPACE = 0x636f7772
 /** pg_advisory_xact_lock(namespace, hashtext(task id)) — 'cowt' as an int4: a task's runs are claimed one at a time. */
 export const COWORKER_TASK_LOCK_NAMESPACE = 0x636f7774
+/** pg_advisory_xact_lock(namespace, hashtext(co-worker id)) — 'cowe' as an int4: its event runs are counted and queued one at a time. */
+export const COWORKER_EVENT_LOCK_NAMESPACE = 0x636f7765
 
 type Db = Pick<CoworkersDb, 'select' | 'insert' | 'update' | 'execute'>
 
@@ -37,6 +39,7 @@ export const rowOfRun = (r: typeof coworkerRun.$inferSelect): CoworkerRunRow => 
   taskId: r.taskId,
   triggerKey: r.triggerKey,
   delegationChain: r.delegationChain,
+  matterId: r.matterId,
 })
 
 const INTERRUPTED = 'the turn stopped beating: its server process ended during the turn'
@@ -51,6 +54,9 @@ async function updateRun(db: Db, id: string, patch: CoworkerRunPatch): Promise<v
   if (rows.length !== 1) throw new Error(`updating coworker run ${id} matched ${rows.length} rows`)
 }
 
+const eventsSince = (coworkerUserId: string, since: Date): SQL =>
+  and(eq(coworkerRun.coworkerUserId, coworkerUserId), eq(coworkerRun.triggerKind, 'event'), gte(coworkerRun.triggeredAt, since))!
+
 const threadIs = (conversationId: string, threadRootId: string | null): SQL =>
   and(
     eq(coworkerRun.conversationId, conversationId),
@@ -63,6 +69,21 @@ export function dbCoworkerRunStore(db: () => Promise<CoworkersDb>): CoworkerRunS
       // Two unique indexes (trigger message, trigger key): any conflict means another process queued it.
       const [row] = await (await db()).insert(coworkerRun).values({ ...run, status: 'queued' }).onConflictDoNothing().returning()
       return row ? rowOfRun(row) : null
+    },
+
+    async countEvents(coworkerUserId, since) {
+      const [row] = await (await db()).select({ n: sql<number>`count(*)::int` }).from(coworkerRun).where(eventsSince(coworkerUserId, since))
+      return row!.n
+    },
+
+    async enqueueEvent(run, limit, since) {
+      return (await db()).transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(${COWORKER_EVENT_LOCK_NAMESPACE}::int4, hashtext(${run.coworkerUserId}))`)
+        const [count] = await tx.select({ n: sql<number>`count(*)::int` }).from(coworkerRun).where(eventsSince(run.coworkerUserId, since))
+        if (count!.n >= limit) return 'limit'
+        const [row] = await tx.insert(coworkerRun).values({ ...run, status: 'queued' }).onConflictDoNothing().returning()
+        return row ? rowOfRun(row) : null
+      })
     },
 
     async get(id) {

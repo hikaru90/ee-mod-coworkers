@@ -11,6 +11,8 @@ import type { CoworkerReplyDueInput } from '../decision-kinds'
 import { assembleCoworkerPrompt, coworkerTurnInput, type CoworkerPromptInput, type PromptPerson } from './prompt'
 import { decideClaim, isThreadTurn, isWakeRun } from './run-store'
 import { coworkerRunSessionId, coworkerSessionId, coworkerTaskSessionId, coworkerTriggerFor, TASK_COMMENT_KEY, threadRootOf } from './triggers'
+import type { MatterRow } from './matters'
+import { eventIdOf } from './events'
 import { limitOf, newWait, releaseWaits, WAIT_MAX_DAYS, WAKE_LIMIT, type CoworkerWaitRow, type CoworkerWaitStore } from './waits'
 
 /**
@@ -50,9 +52,11 @@ import { limitOf, newWait, releaseWaits, WAIT_MAX_DAYS, WAKE_LIMIT, type Coworke
  * and in the same durable session: queued by whatever it waited for, with the co-worker's note and what
  * happened in its prompt. A call that needs a person's approval makes such a wait by itself.
  *
- * Event runs (C7) exist only once the kind coworkers.event_mine is enforced (events.ts): a
- * channel message Clef judged the co-worker's queues one, and it answers in that message's
- * thread (it must still be a member; a deleted message stops it). In shadow none is queued.
+ * Event runs (events.ts) are about something the co-worker noticed by itself: a run with a matter
+ * (`matterId`). Nobody asked, so it is dispatched limited (limited-tools.ts: it reads and prepares),
+ * and so is every run that continues it until a person answers. What it writes is not posted here: it
+ * goes to matters.ts, which tells the person the co-worker answers to now, later or not at all. When it
+ * fails or stops, the run log says why and nobody gets a message.
  */
 
 export const THREAD_TURN_BUDGET = 8
@@ -72,7 +76,7 @@ export type CoworkerDirectory = {
 export type CoworkerAgents = {
   /** Re-reads the enabled co-workers into the runtime (model, cap, prompt function). */
   reload(): Promise<void>
-  dispatch(agentId: string, sessionId: string, input: string, options: { requestedBy?: string; turnId: string; onApproval(approval: { approvalId: string; tool: string }): void }): Promise<string>
+  dispatch(agentId: string, sessionId: string, input: string, options: { requestedBy?: string; turnId: string; /** Nobody asked for this run: it may only read and prepare. */ limited: boolean; onApproval(approval: { approvalId: string; tool: string }): void }): Promise<string>
 }
 
 /** The assembled prompt of each running turn, by session, for the agent's `instructions` function. */
@@ -135,6 +139,14 @@ export type CoworkerTurnsDeps = {
     get(coworkerId: string, taskId: string): Promise<AssignedTaskView | null>
     comment(coworkerId: string, taskId: string, body: string): Promise<void>
   }
+  /** What the co-worker noticed by itself (matters.ts, event-sources.ts). */
+  noticing: {
+    matter(id: string): Promise<MatterRow | null>
+    /** What happened, read as the co-worker now; null when it may not see it (any more), or it is gone or settled. */
+    read(coworkerId: string, matter: Pick<MatterRow, 'kind' | 'subjectId'>, eventId: string): Promise<string | null>
+    /** Clef decides whether the person hears of it: told, held for later, or nothing. */
+    tell(view: CoworkerView, matterId: string, text: string): Promise<'told' | 'held' | 'silent'>
+  }
   now?: () => Date
   threadTurnBudget?: number
   heartbeatMs?: number
@@ -180,6 +192,8 @@ const LIMIT_ERROR = {
   limit_days: `nothing came within ${WAIT_MAX_DAYS} days`,
   limit_wakes: `the job was continued ${WAKE_LIMIT} times without getting done`,
 } as const
+
+const MATTER_CLOSED = 'the matter was closed as not useful before this run'
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -467,11 +481,16 @@ export class CoworkerTurns {
         await this.afterWork(run, view, null)
         return
       }
+      const matter = run.matterId === null ? null : await this.deps.noticing.matter(run.matterId)
+      if (run.matterId !== null && matter?.status !== 'open') {
+        await this.finish(run, { status: 'stopped', stopReason: 'unavailable', error: MATTER_CLOSED })
+        return
+      }
       // A job that began in another session of this thread (a check-in, an event) continues in that one.
       sessionId = woken[0]?.sessionId ?? sessionId
-      stopTyping = this.deps.typing({ conversationId: c.id, threadRootId: run.threadRootId, userId: run.coworkerUserId })
+      if (!matter) stopTyping = this.deps.typing({ conversationId: c.id, threadRootId: run.threadRootId, userId: run.coworkerUserId })
       await this.deps.agents.reload()
-      const prompt = await this.withJob(run, woken, await this.promptInput(run, view, c, thread, turnsUsed))
+      const prompt = await this.withJob(run, woken, await this.promptInput(run, view, c, thread, turnsUsed, null, matter))
       this.deps.prompts.set(sessionId, assembleCoworkerPrompt(prompt))
       promptSet = true
       let reply: string
@@ -491,6 +510,7 @@ export class CoworkerTurns {
         await this.postNote(run, 'model_error', coworkersHost().modelFailures.noText(), view)
         return
       }
+      if (matter) return await this.tellMatter(run, view, matter.id, reply, costUsd)
       try {
         await this.deps.post(run.coworkerUserId, { conversationId: c.id, body: reply, parentId: run.threadRootId })
         stopTyping()
@@ -521,6 +541,7 @@ export class CoworkerTurns {
         this.deps.agents.dispatch(agentId, sessionId, coworkerTurnInput(prompt.trigger, prompt.woken), {
           ...(run.requestedByUserId ? { requestedBy: run.requestedByUserId } : {}),
           turnId: run.id,
+          limited: run.matterId !== null,
           onApproval: ({ approvalId, tool }) => {
             recorded.push(
               this.deps.waits
@@ -533,6 +554,18 @@ export class CoworkerTurns {
     } finally {
       await Promise.all(recorded)
       this.active.delete(sessionId)
+    }
+  }
+
+  /** The end of a run about a matter: the person hears of it, or not (matters.ts). */
+  private async tellMatter(run: CoworkerRunRow, view: CoworkerView, matterId: string, reply: string, costUsd: number): Promise<void> {
+    try {
+      const outcome = await this.deps.noticing.tell(view, matterId, reply)
+      if (outcome === 'silent') await this.deps.waits.dropReplies(run.id, this.now())
+      await this.finish(run, { status: 'done', costUsd })
+    } catch (err) {
+      console.error('[coworkers] telling what a co-worker noticed failed', { runId: run.id, matterId, err })
+      await this.finish(run, { status: 'failed', stopReason: 'post_error', costUsd, error: errorText(err) })
     }
   }
 
@@ -590,8 +623,9 @@ export class CoworkerTurns {
 
   private async postNote(run: CoworkerRunRow, reason: StopNoteReason, rawDetail?: string, known?: CoworkerView): Promise<void> {
     try {
+      // Nobody asked for the run: nobody gets a note about it. The run log says why it ended.
+      if (!run.conversationId || run.matterId !== null) return
       const detail = await this.facing(rawDetail)
-      if (!run.conversationId) return
       const view = known ?? (await this.deps.coworkers.get(run.coworkerUserId))
       const accountableList =
         view.accountableHumans.length > 0
@@ -631,6 +665,7 @@ export class CoworkerTurns {
     thread: ThreadView | null,
     turnsUsed: number | null,
     work: { triggerBody: string; followUp?: boolean; task?: AssignedTaskView } | null = null,
+    matter: MatterRow | null = null,
   ): Promise<CoworkerPromptInput> {
     const d = this.deps.messages
     const [peopleList, chart, company] = await Promise.all([d.listPeople(), this.deps.coworkers.orgChart(), this.deps.company(view.id)])
@@ -713,6 +748,16 @@ export class CoworkerTurns {
         body: work ? work.triggerBody : triggerMessage && !triggerMessage.deletedAt ? triggerMessage.body : '(the message was deleted)',
         ...(work?.followUp ? { followUp: true } : {}),
       },
+      ...(matter
+        ? {
+            noticed: {
+              kind: matter.kind,
+              // Only what this person was told, not one it answered to before.
+              ...(matter.toldTo === view.accountableHuman?.id ? { toldAt: matter.toldAt!.toISOString(), toldText: matter.toldText } : { toldAt: null, toldText: null }),
+              heldText: matter.heldText,
+            },
+          }
+        : {}),
       // A job that continues by itself may run in a thread whose turns are used up.
       turnsLeft: turnsUsed === null ? null : Math.max(1, this.budget - turnsUsed),
     }
@@ -763,8 +808,8 @@ export class CoworkerTurns {
         return await this.afterWork(run, view, null)
       }
       await this.deps.agents.reload()
-      // A check-in starts fresh; an earlier turn in its channel is not its own.
-      const prompt = run.triggerKind === 'rhythm' ? prepared.prompt : await this.withJob(run, woken, prepared.prompt)
+      // A check-in and an event run start fresh; an earlier turn in their conversation is not their own.
+      const prompt = run.triggerKind !== 'assignment' ? prepared.prompt : await this.withJob(run, woken, prepared.prompt)
       this.deps.prompts.set(prepared.sessionId, assembleCoworkerPrompt(prompt))
       sessionId = prepared.sessionId
       const agentId = view.agentId
@@ -783,14 +828,12 @@ export class CoworkerTurns {
         await this.finish(run, { status: 'failed', stopReason: 'model_error', costUsd, error: 'the model answered with no text' })
         return await this.afterWork(run, view, 'model_error', coworkersHost().modelFailures.noText())
       }
+      if (run.matterId !== null) return await this.tellMatter(run, view, run.matterId, reply, costUsd)
       let posted: { id: string } | null = null
       try {
         if (run.triggerKind === 'rhythm') {
           // A top-level post: its own thread, so replies to it (and @mentions there) are a thread like any other.
           posted = await this.deps.post(run.coworkerUserId, { conversationId: run.conversationId!, body: reply, parentId: null })
-        } else if (run.triggerKind === 'event') {
-          // An answer in the event's thread, as the co-worker.
-          await this.deps.post(run.coworkerUserId, { conversationId: run.conversationId!, body: reply, parentId: run.threadRootId })
         } else {
           await this.deps.tasks.comment(run.coworkerUserId, run.taskId!, reply)
         }
@@ -830,18 +873,21 @@ export class CoworkerTurns {
   }
 
   private async prepareEvent(run: CoworkerRunRow, view: CoworkerView): Promise<Prepared> {
+    if (run.matterId === null || run.triggerKey === null) throw new Error(`event run ${run.id} names no matter or event`)
+    const matter = await this.deps.noticing.matter(run.matterId)
+    if (matter?.status !== 'open') return { stop: 'unavailable', error: MATTER_CLOSED }
     const d = this.deps.messages
     const c = run.conversationId ? await d.getConversation(run.conversationId) : null
     if (!c || !(await d.canUse(view.id, c, 'edit'))) {
-      return { stop: 'not_member', error: `${view.name} is not a member of the event's conversation (any more), so it could not answer there` }
+      return { stop: 'not_member', error: `${view.name} has no direct message with the person it answers to (any more)` }
     }
-    const message = run.triggerMessageId ? await d.getMessage(run.triggerMessageId) : null
-    if (!message || message.deletedAt) return { stop: 'unavailable', error: 'the message was deleted before this run' }
-    const thread = await this.readThread(view.id, c, run.threadRootId)
+    const body = await this.deps.noticing.read(view.id, matter, eventIdOf(matter.kind, run.triggerKey))
+    if (body === null) return { stop: 'unavailable', error: 'what happened is gone, settled or no longer visible to the co-worker' }
+    const thread = await this.readThread(view.id, c, null)
     return {
-      // Its own durable conversation (a mention turn may run in the same thread at the same time); the thread is its context.
+      // Its own durable conversation: a turn in the direct message may run at the same time.
       sessionId: coworkerRunSessionId(view.id, run.id),
-      prompt: await this.promptInput(run, view, c, thread, null, { triggerBody: message.body }),
+      prompt: await this.promptInput(run, view, c, thread, null, { triggerBody: body }, matter),
     }
   }
 
@@ -872,6 +918,8 @@ export class CoworkerTurns {
    * asked. A failure here is logged on the run.
    */
   private async afterWork(run: CoworkerRunRow, known: CoworkerView | null, reason: StopNoteReason | null, rawDetail?: string): Promise<void> {
+    // What it noticed by itself is told through its matter or not at all.
+    if (run.matterId !== null) return
     try {
       const detail = await this.facing(rawDetail)
       const view = known ?? (await this.deps.coworkers.get(run.coworkerUserId))

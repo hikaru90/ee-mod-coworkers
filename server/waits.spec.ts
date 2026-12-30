@@ -83,6 +83,14 @@ function startProcess(): CoworkerTurns {
     inTrace: (_id, fn) => fn(),
     rhythms: { get: async () => null },
     tasks: { get: async () => null, comment: async () => {} },
+    // Nothing here is noticed: that is noticing.spec.ts.
+    noticing: {
+      matter: async () => null,
+      read: async () => null,
+      tell: async () => {
+        throw new Error('no matter in this spec')
+      },
+    },
     now,
   })
 }
@@ -127,8 +135,12 @@ beforeEach(() => {
   denied = []
   turns = startProcess()
   live.deps = wakeDeps()
+  ;(globalThis as { __eeCoworkerTurns?: unknown }).__eeCoworkerTurns = { sources: null }
 })
-afterEach(() => turns.idle())
+afterEach(async () => {
+  await turns.idle()
+  delete (globalThis as { __eeCoworkerTurns?: unknown }).__eeCoworkerTurns
+})
 
 const deliver = (type: string, payload: unknown) => deliverTestEvent({ events: coworkerKernelEvents }, officialTestContext({ moduleId: 'coworkers' }) as never, { type, payload })
 

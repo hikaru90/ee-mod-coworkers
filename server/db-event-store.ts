@@ -90,7 +90,7 @@ export function dbCoworkerEventStores(db: () => Promise<CoworkersDb>): EventObse
       const rows = await (await db())
         .select({ kind: coworkerEventSubscription.eventKind })
         .from(coworkerEventSubscription)
-        .where(eq(coworkerEventSubscription.coworkerUserId, coworkerUserId))
+        .where(and(eq(coworkerEventSubscription.coworkerUserId, coworkerUserId), eq(coworkerEventSubscription.acts, true)))
         .orderBy(coworkerEventSubscription.eventKind)
       return rows.map((r) => r.kind)
     },
@@ -99,7 +99,7 @@ export function dbCoworkerEventStores(db: () => Promise<CoworkersDb>): EventObse
       const rows = await (await db())
         .select({ id: coworkerEventSubscription.coworkerUserId })
         .from(coworkerEventSubscription)
-        .where(eq(coworkerEventSubscription.eventKind, kind))
+        .where(and(eq(coworkerEventSubscription.eventKind, kind), eq(coworkerEventSubscription.acts, true)))
         .orderBy(coworkerEventSubscription.coworkerUserId)
       return rows.map((r) => r.id)
     },
@@ -109,7 +109,7 @@ export function dbCoworkerEventStores(db: () => Promise<CoworkersDb>): EventObse
       await (await db()).transaction(async (tx) => {
         await tx.delete(coworkerEventSubscription).where(eq(coworkerEventSubscription.coworkerUserId, coworkerUserId))
         if (wanted.length > 0) {
-          await tx.insert(coworkerEventSubscription).values(wanted.map((eventKind) => ({ coworkerUserId, eventKind, createdBy: by, createdAt: at })))
+          await tx.insert(coworkerEventSubscription).values(wanted.map((eventKind) => ({ coworkerUserId, eventKind, acts: true, createdBy: by, createdAt: at })))
         }
       })
     },

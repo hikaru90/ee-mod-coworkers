@@ -1,31 +1,33 @@
 <script lang="ts">
-  import type { PickupCounts, PickupItem } from './pickup-format'
-  import { Checkbox, enhance, Heading } from 'eigen-sdk/official/ui'
+  import type { CoworkerEventKind } from '../published/ports'
+  import { eventKindLabel, type PickupCounts, type PickupItem } from './pickup-format'
+  import { Checkbox, enhance, Heading, Input } from 'eigen-sdk/official/ui'
   import { Button } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { ActionFeedback } from 'eigen-sdk/official/ui'
   import { feedbackFor } from 'eigen-sdk/official/ui'
 
   /**
-   * "Would pick up" on an AI co-worker's profile, for owner and admins
-   * (plan/phase-ai-coworkers.md C7): whether it notices new messages in its
-   * channels (coworkers.event_subscriptions_set), what became of the events it
-   * heard (counts, skipped ones included), the shadow decisions of kind
-   * coworkers.event_mine (decisions.log) with Clef's choice and confidence, the
-   * agreement with people's marks (decisions.kinds) — and "Theirs / Not theirs"
-   * on each row (decisions.label). Nothing here acts: the kind is in shadow.
+   * What an AI co-worker notices by itself, for owner and admins, on its profile: a switch per kind
+   * of event and the runs a day it may start from them (coworkers.event_subscriptions_set; all off at
+   * first), what became of the events it heard (counts, skipped ones included), the decisions of kind
+   * coworkers.event_mine (decisions.log) with Clef's choice and confidence, the agreement with
+   * people's marks (decisions.kinds) — and "Theirs / Not theirs" on each row (decisions.label).
    */
   let {
     coworkerId,
-    noticing,
+    kinds,
+    dailyRunLimit,
+    runsToday,
     lastDay,
     agreement,
     items,
     form = null,
   }: {
     coworkerId: string
-    /** Switched on for channel messages. */
-    noticing: boolean
+    kinds: { kind: CoworkerEventKind; on: boolean }[]
+    dailyRunLimit: number
+    runsToday: number
     lastDay: PickupCounts
     /** From decisions.kinds: Clef against people's marks; null while nothing was compared. */
     agreement: { agreed: number; compared: number } | null
@@ -42,12 +44,22 @@
   <Heading level={3} id="would-pick-up">{m.coworkers_pickup_heading()}</Heading>
   <p class="mt-0.5 text-xs text-muted-foreground">{m.coworkers_pickup_intro()}</p>
 
-  <form method="post" action="?/eventSubscriptions" use:enhance={() => ({ update }) => update({ reset: false })} class="mt-3 flex flex-wrap items-center gap-3">
+  <form method="post" action="?/eventSubscriptions" use:enhance={() => ({ update }) => update({ reset: false })} class="mt-3 space-y-3">
     <input type="hidden" name="user_id" value={coworkerId} />
-    <label class="flex items-center gap-2 text-sm">
-      <Checkbox name="event_kinds" value="channel_message" checked={noticing} data-testid="pickup-notice" />
-      {m.coworkers_pickup_notice()}
-    </label>
+    <fieldset class="space-y-2">
+      <legend class="sr-only">{m.coworkers_pickup_heading()}</legend>
+      {#each kinds as k (k.kind)}
+        <label class="flex items-center gap-2 text-sm">
+          <Checkbox name="event_kinds" value={k.kind} checked={k.on} data-testid="pickup-notice-{k.kind}" />
+          {eventKindLabel(k.kind)}
+        </label>
+      {/each}
+    </fieldset>
+    <div class="space-y-1">
+      <label class="text-sm font-medium" for="pickup-limit">{m.coworkers_pickup_limit()}</label>
+      <Input id="pickup-limit" name="daily_run_limit" type="number" inputmode="numeric" min="1" max="200" step="1" required value={dailyRunLimit} dictation={false} aria-describedby="pickup-limit-hint" data-testid="pickup-limit" />
+      <p id="pickup-limit-hint" class="text-xs text-muted-foreground">{m.coworkers_pickup_limit_hint({ used: String(runsToday) })}</p>
+    </div>
     <Button type="submit" variant="outline" data-testid="pickup-save">{m.coworkers_pickup_save()}</Button>
   </form>
   <ActionFeedback feedback={subscriptionFeedback} testid="pickup-save-feedback" />
@@ -57,6 +69,7 @@
       decided: String(lastDay.observed + lastDay.queued),
       cap: String(lastDay.skipped_daily_cap),
       author: String(lastDay.skipped_author_cap),
+      limit: String(lastDay.skipped_run_limit),
       failed: String(lastDay.failed),
     })}
   </p>
@@ -84,7 +97,7 @@
               {/if}
             </span>
             <span class="flex flex-wrap items-baseline gap-x-3 text-muted-foreground">
-              <span>#{it.channel}{it.privateChannel ? ` · ${m.coworkers_pickup_private()}` : ''}</span>
+              <span>{it.kind === 'channel_message' ? `#${it.channel}${it.privateChannel ? ` · ${m.coworkers_pickup_private()}` : ''}` : eventKindLabel(it.kind)}</span>
               <time datetime={it.at}>{timeFormat.format(new Date(it.at))}</time>
               {#if it.threadUrl}
                 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a server-built link with its query (the event's thread) -->

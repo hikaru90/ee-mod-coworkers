@@ -1,4 +1,5 @@
 import type { EventSubscriptionDeps } from './server/event-subscriptions'
+import type { MatterDeps } from './server/matters'
 import type { JobDeps } from './server/jobs'
 import type { NoticeDeps } from './server/notices'
 import type { RhythmDeps, RhythmView } from './server/rhythms'
@@ -60,11 +61,13 @@ import { COWORKER_TEMPLATE_IDS, COWORKER_TEMPLATES } from './server/templates'
  * C7, event reactions: coworkers.event_subscriptions_get/set — which company events (a closed
  * set of kinds) a co-worker notices without being @mentioned, and what became of the events
  * it heard (counted by outcome, skipped ones included). Members read; owner and admins set.
+ * Off by default; a run it leads to can only read and prepare (server/limited-tools.ts).
+ * coworkers.matters_list / matter_close: what a co-worker noticed and told, and "not useful".
  * Jobs that wait: a co-worker calls coworkers.wait in its turn and gets another one, in the same
  * conversation, when what it waits for comes. coworkers.jobs_list shows a co-worker's waiting jobs
  * under the visibility of coworkers.runs; coworkers.job_stop ends one (owner and admins).
- * Whether an event is the co-worker's is a Clef decision (decisions.log, kind
- * coworkers.event_mine), in shadow: logged, not acted on.
+ * Whether an event is the co-worker's, and whether its person hears of it, are Clef decisions
+ * (decisions.log, kinds coworkers.event_mine and coworkers.event_tell).
  */
 
 /** The conversations, of `conversationIds`, the reader may see. */
@@ -79,6 +82,7 @@ export type CoworkersToolDeps = {
   notices?: () => Promise<NoticeDeps>
   events?: () => Promise<EventSubscriptionDeps>
   jobs?: () => Promise<JobDeps>
+  matters?: () => Promise<Pick<MatterDeps, 'matters' | 'coworkers' | 'now'>>
   /** Where the company's calls go (eigenInference or its own key): it decides whether a co-worker's model shows and may be picked. */
   aiSource?: () => Promise<SlotSource>
   /** Where coworkers.avatar_upload stores a picture (default: the avatar blob store). */
@@ -311,8 +315,13 @@ async function liveNotices(): Promise<NoticeDeps> {
 }
 
 async function liveEvents(): Promise<EventSubscriptionDeps> {
-  const [{ liveCoworkerEventStores }, coworkers] = await Promise.all([import('./server/db-event-store'), import('./server')])
-  return { subscriptions: liveCoworkerEventStores, observations: liveCoworkerEventStores, coworkers: { get: coworkers.getCoworker } }
+  const [{ liveCoworkerEventStores }, { liveCoworkerRunStore }, own] = await Promise.all([import('./server/db-event-store'), import('./server/db-run-store'), liveMatters()])
+  return { subscriptions: liveCoworkerEventStores, observations: liveCoworkerEventStores, runs: liveCoworkerRunStore, ...own }
+}
+
+async function liveMatters(): Promise<Pick<MatterDeps, 'matters' | 'coworkers'>> {
+  const [{ liveMatterStore }, coworkers] = await Promise.all([import('./server/db-matter-store'), import('./server')])
+  return { matters: liveMatterStore, coworkers: { get: coworkers.getCoworker } }
 }
 
 const eventSubscriptionsGetInput = z.object({ user_id: userId }).strict()
@@ -320,6 +329,7 @@ const eventSubscriptionsSetInput = z
   .object({
     user_id: userId,
     event_kinds: z.array(z.enum(COWORKER_EVENT_KINDS)).max(COWORKER_EVENT_KINDS.length).describe('The event kinds it notices (all others off); [] switches every kind off.'),
+    daily_run_limit: z.number().int().min(1).max(200).optional().describe('How many runs a day (UTC) it may start from events; left out: unchanged (20 at first).'),
   })
   .strict()
 const outcomeCounts = z.object(Object.fromEntries(COWORKER_EVENT_OUTCOMES.map((o) => [o, z.number().int()])) as Record<(typeof COWORKER_EVENT_OUTCOMES)[number], z.ZodNumber>)
@@ -328,11 +338,27 @@ export const eventSubscriptionsSchema = z.object({
   kinds: z.array(z.object({ kind: z.enum(COWORKER_EVENT_KINDS), on: z.boolean() })),
   lastHour: outcomeCounts,
   lastDay: outcomeCounts,
+  dailyRunLimit: z.number().int(),
+  runsToday: z.number().int(),
 })
+const matterSchema = z.object({
+  id: z.string(),
+  kind: z.enum(COWORKER_EVENT_KINDS),
+  status: z.enum(['open', 'closed']),
+  subjectId: z.string().nullable(),
+  createdAt: z.string(),
+  toldAt: z.string().nullable(),
+  told: z.string().nullable(),
+  waiting: z.boolean(),
+  mayClose: z.boolean(),
+})
+const matterCloseInput = z.object({ matter_id: z.string().uuid().describe('From coworkers.matters_list.') }).strict()
 
 const waitInput = z
   .object({
-    for: z.enum(['reply', 'mail_answer', 'date']).describe('reply = the next message here (or comment on the task) by someone else; mail_answer = a new mail in a mail thread; date = until.'),
+    for: z
+      .enum(['reply', 'mail_answer', 'sign_in', 'date'])
+      .describe('reply = the next message here (or comment on the task) by someone else; mail_answer = a new mail in a mail thread; sign_in = your browser handed back after browser.request_sign_in; date = until.'),
     note: z.string().min(1).max(2000).describe('A note to yourself for when you go on: what you are doing, what is done, what comes next.'),
     until: z.string().datetime({ offset: true }).optional().describe('ISO time, at most 30 days ahead. Required for date. For the others: go on then even when nothing came (default: 30 days, then the job ends and is reported).'),
     message_id: z.string().uuid().optional().describe('For mail_answer: the newest mail of that thread (email.mail_list, email.mail_read).'),
@@ -403,6 +429,8 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
   const notices = opts.notices ?? liveNotices
   const events = opts.events ?? liveEvents
   const jobs = opts.jobs ?? liveJobs
+  const matters = opts.matters ?? liveMatters
+  const matterService = () => import('./server/matters')
   const aiSource = opts.aiSource ?? liveAiSource
   const privacy = opts.privacy ?? livePrivacyReader
   const privacyRules = () => import('./server/privacy')
@@ -621,10 +649,15 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       name: 'coworkers.wait',
       module: COWORKERS_MODULE_ID,
       summary:
-        'For AI co-workers, during their own turn: set the job aside until something comes, and get another turn in this same conversation then, with your note. for: reply (the next message here or comment on the task by someone else), mail_answer (a new mail in the thread of message_id, in a shared mailbox you read) or date (until). until: at most 30 days ahead. A call that needs approval waits by itself.',
+        'For AI co-workers, during their own turn: set the job aside until something comes, and get another turn in this same conversation then, with your note. for: reply (the next message here or comment on the task by someone else), mail_answer (a new mail in the thread of message_id, in a shared mailbox you read), sign_in (your browser handed back, after browser.request_sign_in) or date (until). until: at most 30 days ahead. A call that needs approval waits by itself.',
       auditClass: 'mutate',
       activity: (input: z.infer<typeof waitInput>) =>
-        input.for === 'date' ? 'Set a job aside until a date' : input.for === 'reply' ? 'Set a job aside until someone replies' : 'Set a job aside until a mail is answered',
+        ({
+          date: 'Set a job aside until a date',
+          reply: 'Set a job aside until someone replies',
+          mail_answer: 'Set a job aside until a mail is answered',
+          sign_in: 'Set a job aside until someone signs it in to a website',
+        })[input.for],
       inputSchema: waitInput,
       outputSchema: z.object({ jobId: z.string(), waitingFor: z.enum(COWORKER_WAIT_KINDS), until: z.string() }),
       permission: { roles: READ_ROLES },
@@ -642,7 +675,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       name: 'coworkers.jobs_list',
       module: COWORKERS_MODULE_ID,
       summary:
-        "An AI co-worker's open jobs: what each waits for (approval | reply | mail_answer | date), since when, until when, its note to itself, and the thread or task. Where a job is, its note and its tool are hidden for a conversation or task you may not see. Stop one with coworkers.job_stop.",
+        "An AI co-worker's open jobs: what each waits for (approval | reply | mail_answer | sign_in | date), since when, until when, its note to itself, and the thread or task. Where a job is, its note and its tool are hidden for a conversation or task you may not see. Stop one with coworkers.job_stop.",
       auditClass: 'read',
       inputSchema: byIdInput,
       outputSchema: z.object({ jobs: z.array(jobSchema) }),
@@ -796,7 +829,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       name: 'coworkers.event_subscriptions_get',
       module: COWORKERS_MODULE_ID,
       summary:
-        "Which company events an AI co-worker notices without being @mentioned (kinds: channel_message = a person's new message in a channel it is a member of, not mentioning it), each on or off; and what became of the events it could be for in the last hour and day, by outcome (the assistant routes each message once, one Clef call for every co-worker it could be for: observed = Clef decided in shadow, see decisions.log kind coworkers.event_mine; queued = it took an event run; skipped_daily_cap when its own daily AI budget was spent; skipped_author_cap when the message author's daily AI budget was spent — the routing call is theirs; failed; skipped_rate_limit only in counts from before 2026-11-24, when an hourly limit existed).",
+        "Which company events an AI co-worker notices without being asked, each on or off: channel_message (a person's new message in a channel it is a member of, not mentioning it), shared_mail (a mail in a shared mailbox it reads), task_overdue (a task it has or gave), calendar (a new or changed event it may see), crm (a record a person made or changed). dailyRunLimit and runsToday: the runs it may start from them per day (UTC) and had today. And what became of the events it could be for in the last hour and day, by outcome (each event is routed once, one Clef call for every co-worker it could be for: observed = not its to act on, see decisions.log kind coworkers.event_mine; queued = it looked into it; skipped_run_limit when its runs for the day were used up; skipped_daily_cap when its own daily AI budget was spent; skipped_author_cap when the message author's daily AI budget was spent — the routing call is theirs; failed; skipped_rate_limit only in counts from before 2026-11-24, when an hourly limit existed).",
       auditClass: 'read',
       inputSchema: eventSubscriptionsGetInput,
       outputSchema: eventSubscriptionsSchema,
@@ -807,7 +840,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       name: 'coworkers.event_subscriptions_set',
       module: COWORKERS_MODULE_ID,
       summary:
-        'Choose which company events an AI co-worker notices without being @mentioned: event_kinds is the full new list (channel_message; [] = none). The company’s assistant routes each such message once: one Clef call asks, for every co-worker it could be for, whether it is that co-worker’s to act on; today that runs in shadow — logged in decisions.log, nothing is acted on. The call is billed to the message’s author. Owner and admins.',
+        'Choose which company events an AI co-worker notices without being asked: event_kinds is the full new list (channel_message, shared_mail, task_overdue, calendar, crm; [] = none, the default). Clef decides once per event whose it is; that co-worker then looks into it in a run that can only read and prepare a mail draft, and Clef decides whether the person it answers to gets a message now, on their next working morning or not at all. That message may be about something only the co-worker can read (a shared mailbox, a record). daily_run_limit: how many such runs a day. Owner and admins.',
       auditClass: 'mutate',
       approvalRisk: 'internal',
       activity: (input: z.infer<typeof eventSubscriptionsSetInput>) =>
@@ -817,8 +850,38 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       permission: { roles: ADMIN_ROLES },
       handler: async (ctx, input) => {
         const i = eventSubscriptionsSetInput.parse(input)
-        return (await eventService()).setEventSubscriptions(await events(), await actor(ctx), { userId: i.user_id, kinds: i.event_kinds })
+        return (await eventService()).setEventSubscriptions(await events(), await actor(ctx), {
+          userId: i.user_id,
+          kinds: i.event_kinds,
+          ...(i.daily_run_limit === undefined ? {} : { dailyRunLimit: i.daily_run_limit }),
+        })
       },
+    },
+    {
+      name: 'coworkers.matters_list',
+      module: COWORKERS_MODULE_ID,
+      summary:
+        'What an AI co-worker noticed by itself, newest first, one matter per subject (mail thread, message thread, task, event, record): its kind, whether it is open or closed as not useful, when its person was told, and whether something still waits to be told. What it told is shown only to the person it told and to the co-worker itself. Close one with coworkers.matter_close.',
+      auditClass: 'read',
+      inputSchema: byIdInput,
+      outputSchema: z.object({ matters: z.array(matterSchema) }),
+      permission: { roles: READ_ROLES },
+      handler: async (ctx, input) => ({
+        matters: await (await matterService()).listMatters(await matters(), await actor(ctx), byIdInput.parse(input).user_id),
+      }),
+    },
+    {
+      name: 'coworkers.matter_close',
+      module: COWORKERS_MODULE_ID,
+      summary:
+        'Not useful: an AI co-worker says nothing about this matter any more (matter_id from coworkers.matters_list). For the person it answers to, owner and admins, and the co-worker itself when that person says so.',
+      auditClass: 'mutate',
+      approvalRisk: 'internal',
+      activity: () => 'Closed something an AI co-worker noticed as not useful',
+      inputSchema: matterCloseInput,
+      outputSchema: z.object({ matterId: z.string(), closed: z.literal(true) }),
+      permission: { roles: READ_ROLES },
+      handler: async (ctx, input) => (await matterService()).closeMatter(await matters(), await actor(ctx), matterCloseInput.parse(input).matter_id),
     },
     {
       name: 'org.chart',

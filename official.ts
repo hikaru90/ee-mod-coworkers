@@ -6,14 +6,14 @@
 // profile) and the co-worker profile endpoint stay in the core and read it through its registry tools;
 // the org chart itself is core UI (the kit's OrgDiagram). Embeds (embeds/): `coworkers.seat-runs` (its
 // run log and "Would pick up" on a seat's profile) and `coworkers.profile-panel` (the nucleus layout places it, `?coworker=`). Its own tables (rhythms, runs,
-// notices, event subscriptions/routes/observations) live in mod_coworkers (schema.ts; adopted from the
+// notices, waits, event subscriptions/routes/observations, matters) live in mod_coworkers (schema.ts; adopted from the
 // company schema by the host); a co-worker's user row, its profile and the org chart stay core and are
 // written through `agentRuntimeOf(ctx).identity`.
 // Ports it gives the core: `coworkers.directory` (Memory's writer check), `coworkers.tasks` (a task given
 // to a co-worker queues its turn), `coworkers.presence` (Messages) and `coworkers.notices` (Needs you on
 // the dashboard and in the bell). It reads Messages through `messages.chat` / `messages.live` and runs its
 // turns in the core's agent runtime (`agentRuntimeOf(ctx)`, which waits for boot to provide it).
-// start() starts the turns (the messages listener, resume and sweep) and provides the tick (rhythms and waiting jobs);
+// start() starts the turns (the messages listener, resume and sweep) and provides the tick (rhythms, waiting jobs, held messages);
 // stop() takes both back.
 import { agentRuntimeOf, backgroundOf, defineOfficialModule, type OfficialModuleContext } from 'eigen-sdk/official'
 import type { CoworkerTurnsHandle } from './server/live-turns'
@@ -68,6 +68,16 @@ async function tickJobs(): Promise<void> {
   }
 }
 
+/** What co-workers noticed and could not tell yet: "later", or "Do not disturb" was on (server/matters.ts). */
+async function tickHeld(): Promise<void> {
+  try {
+    const held = host.__eeCoworkerTurns?.matters
+    if (held) await (await import('./server/matters')).tickMatters(held)
+  } catch (err) {
+    console.error('[coworkers] telling what was held failed', { message: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 export default defineOfficialModule({
   manifest: coworkersManifest,
   tools: (ctx: OfficialModuleContext) => {
@@ -85,6 +95,7 @@ export default defineOfficialModule({
     unprovideTick = backgroundOf(ctx).provideTick(async () => {
       await tickRhythms()
       await tickJobs()
+      await tickHeld()
     })
     // The turns start in the background (they wait for Messages and the agent runtime); a failure is
     // logged loud and the rest of the app keeps running, as when boot started them.

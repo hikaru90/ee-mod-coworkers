@@ -105,6 +105,11 @@ export const coworkerRun = pgTable(
     triggerKey: text('trigger_key'),
     /** The co-workers that handed this run's work down, in order, origin person excluded (task chains, migration 0174). */
     delegationChain: text('delegation_chain').array().notNull().default(sql`'{}'::text[]`),
+    /**
+     * The matter this run is about (coworker_matter), when no person asked for it: an event started it,
+     * or it continues such a run. Such a run only reads and prepares drafts (server/limited-tools.ts).
+     */
+    matterId: uuid('matter_id'),
   },
   (t) => [
     index('coworker_run_coworker_started_idx').on(t.coworkerUserId, t.startedAt.desc()),
@@ -147,12 +152,14 @@ export const coworkerEventSubscription = pgTable(
   {
     coworkerUserId: text('coworker_user_id').notNull(),
     eventKind: text('event_kind').$type<CoworkerEventKind>().notNull(),
+    /** Switched on since events lead to runs. A row from the trial before is false and counts as off. */
+    acts: boolean('acts').notNull().default(false),
     createdBy: text('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     primaryKey({ name: 'coworker_event_subscription_pk', columns: [t.coworkerUserId, t.eventKind] }),
-    check('coworker_event_subscription_kind_check', sql`${t.eventKind} IN ('channel_message')`),
+    check('coworker_event_subscription_kind_check', sql`${t.eventKind} IN ('channel_message', 'shared_mail', 'task_overdue', 'calendar', 'crm')`),
   ],
 )
 
@@ -168,7 +175,7 @@ export const coworkerEventRoute = pgTable(
     eventKind: text('event_kind').$type<CoworkerEventKind>().notNull(),
     eventId: text('event_id').notNull(),
     conversationId: uuid('conversation_id'),
-    /** The message's author: the routing call is billed to them. */
+    /** Who the routing call is billed to: the message's author; for any other event the first co-worker asked about. */
     authorUserId: text('author_user_id').notNull(),
     outcome: text('outcome').$type<CoworkerEventRouteOutcome>().notNull(),
     /** Co-workers the event could be for (one observation row each). */
@@ -181,8 +188,8 @@ export const coworkerEventRoute = pgTable(
   },
   (t) => [
     uniqueIndex('coworker_event_route_event_unique').on(t.eventKind, t.eventId),
-    check('coworker_event_route_kind_check', sql`${t.eventKind} IN ('channel_message')`),
-    check('coworker_event_route_outcome_check', sql`${t.outcome} IN ('claimed', 'decided', 'skipped_author_cap', 'skipped_daily_cap', 'failed')`),
+    check('coworker_event_route_kind_check', sql`${t.eventKind} IN ('channel_message', 'shared_mail', 'task_overdue', 'calendar', 'crm')`),
+    check('coworker_event_route_outcome_check', sql`${t.outcome} IN ('claimed', 'decided', 'skipped_author_cap', 'skipped_daily_cap', 'skipped_run_limit', 'failed')`),
     check('coworker_event_route_counts_check', sql`${t.candidates} >= 1 AND ${t.questions} >= 0 AND ${t.questions} <= ${t.candidates}`),
   ],
 )
@@ -211,18 +218,53 @@ export const coworkerEventObservation = pgTable(
   (t) => [
     uniqueIndex('coworker_event_observation_event_unique').on(t.coworkerUserId, t.eventKind, t.eventId),
     index('coworker_event_observation_recent_idx').on(t.coworkerUserId, t.createdAt),
-    check('coworker_event_observation_kind_check', sql`${t.eventKind} IN ('channel_message')`),
+    check('coworker_event_observation_kind_check', sql`${t.eventKind} IN ('channel_message', 'shared_mail', 'task_overdue', 'calendar', 'crm')`),
     check(
       'coworker_event_observation_outcome_check',
-      sql`${t.outcome} IN ('claimed', 'observed', 'queued', 'skipped_rate_limit', 'skipped_daily_cap', 'skipped_author_cap', 'failed')`,
+      sql`${t.outcome} IN ('claimed', 'observed', 'queued', 'skipped_rate_limit', 'skipped_daily_cap', 'skipped_author_cap', 'skipped_run_limit', 'failed')`,
     ),
   ],
 )
 
-export const COWORKER_WAIT_KINDS = ['approval', 'reply', 'mail_answer', 'date'] as const
+/**
+ * One thing a co-worker noticed by itself (migrations/0002_noticing.sql; server/matters.ts): one row per
+ * co-worker and subject (a mail thread, a task, a calendar event, a CRM record, a channel thread). What
+ * it told its person about it, what is still held back, and whether the matter is closed.
+ */
+export const coworkerMatter = pgTable(
+  'coworker_matter',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    coworkerUserId: text('coworker_user_id').notNull(),
+    kind: text('kind').$type<CoworkerEventKind>().notNull(),
+    subjectId: text('subject_id').notNull(),
+    status: text('status', { enum: ['open', 'closed'] }).default('open').notNull(),
+    toldAt: timestamp('told_at', { withTimezone: true }),
+    toldText: text('told_text'),
+    /** Who was told: only they (and the co-worker) read the text again. */
+    toldTo: text('told_to'),
+    /** A message that waits for `heldUntil`, or for the person's "Do not disturb" to end. */
+    heldText: text('held_text'),
+    heldUntil: timestamp('held_until', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedBy: text('closed_by'),
+  },
+  (t) => [uniqueIndex('coworker_matter_subject_unique').on(t.coworkerUserId, t.kind, t.subjectId)],
+)
+
+/** An admin's own daily number of event runs for a co-worker; no row = the default (server/matters.ts). */
+export const coworkerEventLimit = pgTable('coworker_event_limit', {
+  coworkerUserId: text('coworker_user_id').primaryKey(),
+  dailyRuns: integer('daily_runs').notNull(),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+})
+
+export const COWORKER_WAIT_KINDS = ['approval', 'reply', 'mail_answer', 'sign_in', 'date'] as const
 /** open: waiting · fired: it came, the next turn is not queued yet · woken: the turn is queued (wake_run_id) · stopped. */
 export const COWORKER_WAIT_STATUSES = ['open', 'fired', 'woken', 'stopped'] as const
-export const COWORKER_WAIT_OUTCOMES = ['approved', 'denied', 'reply', 'mail', 'date', 'nothing_came', 'limit_days', 'limit_wakes'] as const
+export const COWORKER_WAIT_OUTCOMES = ['approved', 'denied', 'reply', 'mail', 'signed_in', 'date', 'nothing_came', 'limit_days', 'limit_wakes'] as const
 
 /**
  * What a co-worker's job waits for (migrations/0001_coworker_wait.sql; server/waits.ts). Ids only:
@@ -253,6 +295,10 @@ export const coworkerWait = pgTable('coworker_wait', {
   status: text('status', { enum: COWORKER_WAIT_STATUSES }).default('open').notNull(),
   outcome: text('outcome', { enum: COWORKER_WAIT_OUTCOMES }),
   wakeRunId: uuid('wake_run_id'),
+  /** The run that made the wait was about this matter: the run that continues it stays limited to it. */
+  matterId: uuid('matter_id'),
+  /** What closed it, when that was an event the co-workers could also notice (`mail:<message id>`). */
+  firedBy: text('fired_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   closedAt: timestamp('closed_at', { withTimezone: true }),
 })

@@ -6,7 +6,10 @@ import { coworkerPrincipal, type ModuleAgentRuntime, type ModuleAgentRuntimeServ
 import type { TypingBoardPort } from './messages-types'
 import { coworkerAgentSource, CoworkerTriggerListener, type MessageFrames } from './agents'
 import { onCoworkersChanged } from './changes'
-import { ChannelMessageSource, CoworkerEventRouter, type CoworkerEventRouterDeps } from './events'
+import { ChannelMessageSource, CoworkerEventRouter, eventRun, subjectOf, type CoworkerEventRouterDeps } from './events'
+import { SourceEvents, toolReadSource } from './event-sources'
+import { mayRunUnasked } from './limited-tools'
+import { tell, utcDay, type MatterDeps } from './matters'
 import { coworkerAgentId } from './service'
 import { CoworkerTurns, STALE_AFTER_MS, TurnPrompts, type CompanyContext, type CoworkerDirectory, type CoworkerMessages, type CoworkerTurnsDeps } from './turns'
 
@@ -15,10 +18,10 @@ import { CoworkerTurns, STALE_AFTER_MS, TurnPrompts, type CompanyContext, type C
  * runtime's co-worker agents (loaded from the database), the trigger listener
  * on the messages hub, the turn queue, and the reply posted through the kernel
  * as the co-worker (messages.post as its own principal: permission, audit and
- * push like any member's post). C7: the same frames feed the channel-message
- * event source (events.ts): the assistant routes each message once — one Clef
- * call, in shadow, asking for every co-worker it could be for whether it is
- * that co-worker's to act on. `startCoworkerTurns` is the production wiring
+ * push like any member's post). What the co-workers notice by themselves (events.ts): the same frames
+ * feed the channel-message source, the kernel's events the others (event-sources.ts); one router asks
+ * Clef once per event, a "yes" queues a limited run in the direct message with the co-worker's person,
+ * and matters.ts decides whether that person hears of it. `startCoworkerTurns` is the production wiring
  * boot.ts starts; `composeCoworkerTurns` is the same with every port injected.
  */
 
@@ -27,11 +30,18 @@ export type CoworkerTurnsHandle = {
   listener: CoworkerTriggerListener
   /** The channel-message event source (C7); absent when no events are wired. */
   events: ChannelMessageSource | null
+  /** The kernel's events a co-worker may notice (kernel-events.ts); null when no events are wired. */
+  sources: SourceEvents | null
+  /** Delivers what matters hold (the tick); null when no events are wired. */
+  matters: Omit<MatterDeps, 'decide' | 'nextMorning'> | null
   /** Reloads the agents into the runtime and follows the current co-workers. */
   reload(): Promise<void>
   /** Stops hearing messages and claiming turns (a running turn finishes). */
   stop(): void
 }
+
+export type CoworkerEventsInput = Omit<CoworkerEventRouterDeps, 'queueRun' | 'closedFor' | 'eventRuns'> &
+  Pick<MatterDeps, 'matters' | 'decide' | 'doNotDisturb' | 'nextMorning'>
 
 export type ComposeCoworkerTurnsInput = {
   registry: OfficialModuleContext['registry']
@@ -54,17 +64,63 @@ export type ComposeCoworkerTurnsInput = {
   replyDue: CoworkerTurnsDeps['replyDue']
   /** "<name> is typing…" while a turn runs: the process's typing board (Messages' `messages.live` port). */
   typing: Pick<TypingBoardPort, 'start'>
-  /**
-   * Event reactions (C7): the router's ports but the run queue, which is the turns' own
-   * (an enforced "yes" queues an 'event' run on `runs` and starts it here).
-   */
-  events?: Omit<CoworkerEventRouterDeps, 'queueRun'>
+  /** What co-workers notice by themselves: the router's ports but the run queue, which is the turns' own, and what matters.ts needs. */
+  events?: CoworkerEventsInput
 } & Pick<CoworkerTurnsDeps, 'now' | 'threadTurnBudget' | 'heartbeatMs' | 'staleAfterMs'>
 
 const asCoworker = (coworkerId: string) => ({ principal: coworkerPrincipal(coworkerId, coworkerAgentId(coworkerId)), requestId: randomUUID() })
 
 export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): CoworkerTurnsHandle {
   const prompts = new TurnPrompts()
+  const now = input.now ?? (() => new Date())
+  const post: CoworkerTurnsDeps['post'] = async (coworkerId, p) => {
+    const out = (await input.registry.execute(
+      'messages.post',
+      { conversation_id: p.conversationId, body: p.body, ...(p.parentId ? { parent_id: p.parentId } : {}) },
+      asCoworker(coworkerId),
+    )) as { message?: { id?: unknown } }
+    const id = out.message?.id
+    if (typeof id !== 'string') throw new Error('messages.post answered without the posted message')
+    return { id }
+  }
+  const matters: MatterDeps | null = input.events
+    ? {
+        matters: input.events.matters,
+        coworkers: input.coworkers,
+        decide: input.events.decide,
+        doNotDisturb: input.events.doNotDisturb,
+        nextMorning: input.events.nextMorning,
+        openDm: async (coworkerId, personId) => {
+          const out = (await input.registry.execute('messages.open_dm', { user_ids: [personId] }, asCoworker(coworkerId))) as { conversation?: { id?: unknown } }
+          const id = out.conversation?.id
+          if (typeof id !== 'string') throw new Error('messages.open_dm answered without a conversation')
+          return id
+        },
+        post,
+        now,
+      }
+    : null
+  const wired = (): MatterDeps => {
+    if (!matters) throw new Error('a co-worker run is about something it noticed, but no events are wired in this process')
+    return matters
+  }
+  const readSource = toolReadSource(input.registry, now)
+  /** A channel message as the co-worker reads it, while the person it answers to may read it too. */
+  const readMessage = async (coworkerId: string, messageId: string): Promise<string | null> => {
+    const message = await input.messages.getMessage(messageId)
+    const c = message && !message.deletedAt ? await input.messages.getConversation(message.conversationId) : null
+    const person = (await input.coworkers.get(coworkerId)).accountableHuman
+    if (!message || !c || !person) return null
+    if (!(await input.messages.canUse(coworkerId, c, 'view')) || !(await input.messages.canUse(person.id, c, 'view'))) return null
+    const author = (await input.messages.listPeople()).find((p) => p.id === message.authorId)
+    return [
+      `Channel: #${c.name} (conversation id ${c.id})`,
+      `Message id: ${message.id}${message.parentId ? `, a reply in the thread ${message.parentId}` : ''} (messages.thread shows what is around it)`,
+      `From: ${author ? author.name.trim() || author.email : 'Former member'}`,
+      '',
+      message.body,
+    ].join('\n')
+  }
   const source = coworkerAgentSource({ listEnabled: () => input.coworkers.listEnabled(), prompts, aiSource: input.aiSource })
   const turns = new CoworkerTurns({
     aiSource: input.aiSource,
@@ -80,7 +136,11 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
       reload: async () => {
         await input.runtime.loadAgents(source)
       },
-      dispatch: (agentId, sessionId, text, { onApproval, ...options }) => {
+      dispatch: (agentId, sessionId, text, { onApproval, limited, ...options }) => {
+        // `mayRun` is newer than the vendored types. A core without it would hand the run every tool.
+        if (limited && !(input.runtime as { limitsTools?: true }).limitsTools) {
+          throw new Error('this core cannot limit the tools of a run, so a co-worker does not look into what it noticed')
+        }
         // The runtime tells its sinks which approval a call waits for (engine.ts SurfaceEvent). The SDK
         // types this parameter as undefined; the core hands the runtime through as it is.
         const sinks = {
@@ -88,18 +148,15 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
             if (e.type === 'approval.required') onApproval({ approvalId: e.approvalId!, tool: e.tool! })
           },
         }
-        return input.runtime.dispatchAsAgent(agentId, sessionId, text, sinks as unknown as undefined, options)
+        return input.runtime.dispatchAsAgent(agentId, sessionId, text, sinks as unknown as undefined, { ...options, ...(limited ? { mayRun: mayRunUnasked } : {}) })
       },
     },
-    post: async (coworkerId, p) => {
-      const out = (await input.registry.execute(
-        'messages.post',
-        { conversation_id: p.conversationId, body: p.body, ...(p.parentId ? { parent_id: p.parentId } : {}) },
-        asCoworker(coworkerId),
-      )) as { message?: { id?: unknown } }
-      const id = out.message?.id
-      if (typeof id !== 'string') throw new Error('messages.post answered without the posted message')
-      return { id }
+    post,
+    noticing: {
+      matter: (id) => wired().matters.get(id),
+      read: (coworkerId, { kind, subjectId }, eventId) =>
+        kind === 'channel_message' ? readMessage(coworkerId, eventId) : readSource(coworkerId, { kind, id: eventId, subjectId }),
+      tell: (view, matterId, text) => tell(wired(), view, matterId, text),
     },
     turnCost: input.turnCost,
     inTrace: input.inTrace,
@@ -116,28 +173,47 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
     ...(input.heartbeatMs === undefined ? {} : { heartbeatMs: input.heartbeatMs }),
     ...(input.staleAfterMs === undefined ? {} : { staleAfterMs: input.staleAfterMs }),
   })
-  const events = input.events
+  const router =
+    input.events && matters
+      ? new CoworkerEventRouter({
+          ...input.events,
+          now,
+          closedFor: (kind, subjectId) => matters.matters.closedFor(kind, subjectId),
+          eventRuns: async (coworkerId) => ({
+            limit: await matters.matters.dailyLimit(coworkerId),
+            used: await input.runs.countEvents(coworkerId, utcDay(now())),
+          }),
+          queueRun: async (view, event) => {
+            if (!view.accountableHuman) throw new Error(`co-worker ${view.id} has no accountable human (removed)`)
+            const at = now()
+            const matter = await matters.matters.about(view.id, event.kind, subjectOf(event), at)
+            // Closed since the event was routed.
+            if (matter.status !== 'open') return null
+            const run = eventRun(view.id, event, at, { matterId: matter.id, conversationId: await matters.openDm(view.id, view.accountableHuman.id) })
+            const row = await input.runs.enqueueEvent(run, await matters.matters.dailyLimit(view.id), utcDay(at))
+            if (row && row !== 'limit') turns.work(row.id).catch((err: unknown) => console.error('[coworkers] an event run failed', { runId: row.id, err }))
+            return row
+          },
+        })
+      : null
+  const events = router
     ? new ChannelMessageSource(
         {
           getConversation: (id) => input.messages.getConversation(id),
           listPeople: () => input.messages.listPeople(),
           access: async (userId, c) => ({ read: await input.messages.canUse(userId, c, 'view'), member: await input.messages.canUse(userId, c, 'edit') }),
         },
-        new CoworkerEventRouter({
-          ...input.events,
-          queueRun: async (run) => {
-            const row = await input.runs.enqueue(run)
-            if (row) turns.work(row.id).catch((err: unknown) => console.error('[coworkers] an event run failed', { runId: row.id, err }))
-            return row
-          },
-        }),
+        router,
       )
     : null
+  const sources = router ? new SourceEvents({ listPeople: () => input.messages.listPeople(), read: readSource }, router) : null
   const listener = new CoworkerTriggerListener({ hub: input.hub, listEnabled: () => input.coworkers.listEnabled(), turns, ...(events ? { events } : {}) })
   return {
     turns,
     listener,
     events,
+    sources,
+    matters,
     reload: async () => {
       await input.runtime.loadAgents(source)
       await listener.refresh()
@@ -157,22 +233,38 @@ export async function liveTurnCost(agent: Pick<ModuleAgentRuntimeService, 'trace
   return usd
 }
 
+/** When a person's working day starts: what a matter tells `later` comes then, Monday to Friday. */
+const MORNING = { weekdays: ['MO', 'TU', 'WE', 'TH', 'FR'], time: '08:00' } as const
+
 /**
- * The live event-reaction ports (C7): the declared kind coworkers.event_mine, the 0176/0177
- * stores, the enabled co-workers, the cost ledger, the member daily cap of the message's author
+ * The live event-reaction ports: the declared kinds coworkers.event_mine and event_tell, the stores, the enabled co-workers, the cost ledger, the member daily cap of the message's author
  * (the routing call is billed to them), and decideMany() inside the author's own database
  * session (the call's cost row is RLS-scoped to them; there is no request outside a turn).
  */
-export async function liveEventDeps(agent: ModuleAgentRuntimeService): Promise<Omit<CoworkerEventRouterDeps, 'queueRun'>> {
-  const [{ coworkerEventMine }, { liveCoworkerEventStores }, coworkers, { decisionsOf }, { coworkersContext }] = await Promise.all([
+export async function liveEventDeps(agent: ModuleAgentRuntimeService): Promise<CoworkerEventsInput> {
+  const [{ coworkerEventMine, coworkerEventTell }, { liveCoworkerEventStores }, coworkers, { decisionsOf, presenceOf, timeOf }, { coworkersContext }, { liveMatterStore }] = await Promise.all([
     import('../decision-kinds'),
     import('./db-event-store'),
     import('./index'),
     import('eigen-sdk/official'),
     import('../context'),
+    import('./db-matter-store'),
   ])
-  const decisions = decisionsOf(coworkersContext())
+  const ctx = coworkersContext()
+  const decisions = decisionsOf(ctx)
   return {
+    matters: liveMatterStore,
+    decide: async (input) => {
+      const r = await agent.asUser(input.coworker.id, () => decisions.decide(coworkerEventTell, input, { requestedBy: input.coworker.id }))
+      if (r.outcome !== 'decided') throw new Error(`coworkers.event_tell is enforced but answered ${r.outcome} for matter ${input.matter.id}`)
+      return r.choice
+    },
+    doNotDisturb: async (personId) => (await presenceOf(ctx).tracker()).get(personId).doNotDisturb,
+    nextMorning: async (personId, after) => {
+      const checked = agent.schedules.validate({ ...MORNING, timeZone: await timeOf(ctx).zoneOf(personId) })
+      if (!checked.ok) throw new Error(`the next working morning of ${personId}: ${checked.error}`)
+      return agent.schedules.next(checked.schedule, after)
+    },
     kind: coworkerEventMine,
     subscriptions: liveCoworkerEventStores,
     observations: liveCoworkerEventStores,

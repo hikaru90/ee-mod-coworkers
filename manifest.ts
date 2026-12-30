@@ -31,6 +31,8 @@ export const COWORKERS_TOOL_NAMES = [
   'coworkers.notice_seen',
   'coworkers.event_subscriptions_get',
   'coworkers.event_subscriptions_set',
+  'coworkers.matters_list',
+  'coworkers.matter_close',
   'org.chart',
   'org.set_position',
 ] as const

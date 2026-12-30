@@ -1,43 +1,26 @@
-import { readFileSync } from 'node:fs'
-import { drizzle } from 'drizzle-orm/postgres-js'
-import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { CoworkersDb } from './db'
 import { dbCoworkerRunStore } from './db-run-store'
 import { dbCoworkerWaitStore } from './db-wait-store'
 import type { CoworkerRunRow } from './run-store'
+import { moduleSchema } from './test-schema'
 import { newWait, WAKE_LIMIT } from './waits'
 
 /**
- * The wait store against real Postgres, in a schema of its own: the module's migration as it ships, and
- * coworker_run copied from the test database (without its foreign keys). Skipped without DATABASE_URL.
+ * The wait store against real Postgres, in a schema of its own (test-schema.ts). Skipped without DATABASE_URL.
  */
 
 const url = process.env.DATABASE_URL?.trim()
-const SCHEMA = `coworker_wait_spec_${process.pid}`
 
 describe.skipIf(!url)('co-worker wait store (Postgres)', () => {
-  let sql: postgres.Sql
-  let db: CoworkersDb
-  const waits = dbCoworkerWaitStore(async () => db)
-  const runs = dbCoworkerRunStore(async () => db)
+  let schema: Awaited<ReturnType<typeof moduleSchema>>
+  const waits = dbCoworkerWaitStore(async () => schema.db)
+  const runs = dbCoworkerRunStore(async () => schema.db)
   const now = new Date()
 
   beforeAll(async () => {
-    const setup = postgres(url!, { max: 1, onnotice: () => {} })
-    await setup.unsafe(`create schema ${SCHEMA}; create table ${SCHEMA}.coworker_run (like public.coworker_run including all)`)
-    await setup.end()
-    sql = postgres(url!, { max: 4, onnotice: () => {}, connection: { search_path: SCHEMA } })
-    db = drizzle(sql) as unknown as CoworkersDb
-    for (const statement of readFileSync(new URL('../migrations/0001_coworker_wait.sql', import.meta.url), 'utf8').split('--> statement-breakpoint')) {
-      await sql.unsafe(statement)
-    }
+    schema = await moduleSchema(url!, 'coworker_wait_spec')
   })
-
-  afterAll(async () => {
-    await sql.unsafe(`drop schema if exists ${SCHEMA} cascade`)
-    await sql.end()
-  })
+  afterAll(() => schema.drop())
 
   let n = 0
   async function endedRun(): Promise<CoworkerRunRow> {
@@ -97,5 +80,22 @@ describe.skipIf(!url)('co-worker wait store (Postgres)', () => {
     expect(await waits.stopJob(date.jobId, now)).toEqual([])
     expect(await runs.get(queued!.id)).toMatchObject({ status: 'stopped' })
     expect(await waits.stopJob(date.jobId, now)).toBeNull()
+  })
+
+  it('a sign-in: only this co-worker’s, only one asked for before the browser came back; what fired it is remembered', async () => {
+    const run = await endedRun()
+    await waits.add(newWait(run, `s${n}`, { kind: 'sign_in', note: 'n' }, now))
+    expect(await waits.fire({ signInOf: 'gus', by: now }, 'signed_in', now)).toEqual([])
+    expect(await waits.fire({ signInOf: 'mia', by: new Date(now.getTime() - 1000) }, 'signed_in', now)).toEqual([])
+    expect(await waits.fire({ signInOf: 'mia', by: now }, 'signed_in', now, 'e1')).toHaveLength(1)
+    expect(await waits.wasFiredBy('e1')).toBe(true)
+    expect(await waits.wasFiredBy('e2')).toBe(false)
+  })
+
+  it('a question nobody got waits for no reply', async () => {
+    const run = await endedRun()
+    await waits.add(newWait(run, `s${n}`, { kind: 'reply', note: 'n' }, now))
+    await waits.dropReplies(run.id, now)
+    expect(await waits.hasOpenReply('mia', { conversationId: run.conversationId!, threadRootId: run.threadRootId })).toBe(false)
   })
 })

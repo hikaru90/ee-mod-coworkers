@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, like, lte, notLike, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, like, lte, ne, notLike, or, sql, type SQL } from 'drizzle-orm'
 import { coworkerRun, coworkerWait } from '../schema'
 import { coworkersDb, type CoworkersDb } from './db'
 import { rowOfRun } from './db-run-store'
@@ -24,7 +24,13 @@ const at = (t: Table, p: Place): SQL =>
 const openReplyAt = (p: Place): SQL => and(eq(coworkerWait.kind, 'reply'), eq(coworkerWait.status, 'open'), at(coworkerWait, p))!
 
 const matching = (m: WaitMatch): SQL =>
-  'id' in m ? eq(coworkerWait.id, m.id) : 'approvalId' in m ? eq(coworkerWait.approvalId, m.approvalId) : eq(coworkerWait.mailThreadId, m.mailThreadId)
+  'id' in m
+    ? eq(coworkerWait.id, m.id)
+    : 'approvalId' in m
+      ? eq(coworkerWait.approvalId, m.approvalId)
+      : 'mailThreadId' in m
+        ? eq(coworkerWait.mailThreadId, m.mailThreadId)
+        : and(eq(coworkerWait.kind, 'sign_in'), eq(coworkerWait.coworkerUserId, m.signInOf), lte(coworkerWait.createdAt, m.by))!
 
 export function dbCoworkerWaitStore(db: () => Promise<CoworkersDb>): CoworkerWaitStore {
   const list = async (where: SQL | undefined): Promise<CoworkerWaitRow[]> =>
@@ -86,10 +92,22 @@ export function dbCoworkerWaitStore(db: () => Promise<CoworkersDb>): CoworkerWai
         .where(and(openReplyAt(run), lte(coworkerWait.createdAt, run.triggeredAt)))
     },
 
-    async fire(match, outcome, now) {
+    async wasFiredBy(by) {
+      const rows = await (await db()).select({ id: coworkerWait.id }).from(coworkerWait).where(eq(coworkerWait.firedBy, by)).limit(1)
+      return rows.length > 0
+    },
+
+    async dropReplies(runId, now) {
+      await (await db())
+        .update(coworkerWait)
+        .set({ status: 'stopped', closedAt: now })
+        .where(and(eq(coworkerWait.runId, runId), eq(coworkerWait.kind, 'reply'), eq(coworkerWait.status, 'open')))
+    },
+
+    async fire(match, outcome, now, by) {
       return (await db())
         .update(coworkerWait)
-        .set({ status: 'fired', outcome, closedAt: now })
+        .set({ status: 'fired', outcome, closedAt: now, firedBy: by ?? null })
         .where(and(eq(coworkerWait.status, 'open'), matching(match)))
         .returning()
     },
@@ -105,11 +123,11 @@ export function dbCoworkerWaitStore(db: () => Promise<CoworkersDb>): CoworkerWai
         if (!w) return null
         const [maker] = await tx.select().from(coworkerRun).where(eq(coworkerRun.id, w.runId)).limit(1)
         if (maker && (maker.status === 'running' || maker.status === 'queued')) return null
-        // Wakes since somebody last asked for something here.
+        // Wakes since somebody last asked for something here (an event is nobody).
         const [asked] = await tx
           .select({ at: coworkerRun.triggeredAt })
           .from(coworkerRun)
-          .where(and(at(coworkerRun, w), or(isNull(coworkerRun.triggerKey), notLike(coworkerRun.triggerKey, `${WAKE_KEY}%`))))
+          .where(and(at(coworkerRun, w), ne(coworkerRun.triggerKind, 'event'), or(isNull(coworkerRun.triggerKey), notLike(coworkerRun.triggerKey, `${WAKE_KEY}%`))))
           .orderBy(desc(coworkerRun.triggeredAt))
           .limit(1)
         const [count] = await tx

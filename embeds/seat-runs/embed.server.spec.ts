@@ -14,8 +14,9 @@ bindTestPageHost()
 type Call = { user: string; tool: string; input: unknown }
 let calls: Call[] = []
 let role: string | null = 'member'
+let matters: Record<string, unknown>[] = []
 
-const counts = { claimed: 0, observed: 0, queued: 0, skipped_rate_limit: 0, skipped_daily_cap: 0, skipped_author_cap: 0, failed: 0 }
+const counts = { claimed: 0, observed: 0, queued: 0, skipped_rate_limit: 0, skipped_daily_cap: 0, skipped_author_cap: 0, skipped_run_limit: 0, failed: 0 }
 const pickupRow = {
   id: 'd1',
   kind: 'coworkers.event_mine',
@@ -29,13 +30,15 @@ const pickupRow = {
 beforeEach(() => {
   calls = []
   role = 'member'
+  matters = []
   _seatRunsDeps.role = async () => role
   _seatRunsDeps.run = (async (user: { id: string }, tool: string, input: unknown) => {
     calls.push({ user: user.id, tool, input })
     if (tool === 'coworkers.runs') return { runs: [{ id: 'run-1', triggerKind: 'rhythm', status: 'done' }] }
     if (tool === 'coworkers.jobs_list') return { jobs: [] }
+    if (tool === 'coworkers.matters_list') return { matters }
     if (tool === 'coworkers.event_subscriptions_get') {
-      return { userId: 'cw1', kinds: [{ kind: 'channel_message', on: true }], lastHour: counts, lastDay: { ...counts, observed: 3, skipped_author_cap: 1 } }
+      return { userId: 'cw1', kinds: [{ kind: 'channel_message', on: true }], lastHour: counts, lastDay: { ...counts, observed: 3, skipped_author_cap: 1 }, dailyRunLimit: 20, runsToday: 2 }
     }
     if (tool === 'decisions.log') return { decisions: [pickupRow] }
     if (tool === 'decisions.kinds') return { kinds: [{ id: 'coworkers.event_mine', humanCompared: 4, humanAgreed: 3 }] }
@@ -54,23 +57,35 @@ describe('coworkers.seat-runs', () => {
     expect(calls).toEqual([
       { user: 'me', tool: 'coworkers.runs', input: { user_id: 'cw1', limit: 30 } },
       { user: 'me', tool: 'coworkers.jobs_list', input: { user_id: 'cw1' } },
+      { user: 'me', tool: 'coworkers.matters_list', input: { user_id: 'cw1' } },
     ])
-    expect(data).toEqual({ coworkerId: 'cw1', runs: [{ id: 'run-1', triggerKind: 'rhythm', status: 'done' }], jobs: [], mayStop: false, wouldPickUp: null })
+    expect(data).toEqual({ coworkerId: 'cw1', runs: [{ id: 'run-1', triggerKind: 'rhythm', status: 'done' }], jobs: [], mayStop: false, matters: null, wouldPickUp: null })
+  })
+
+  it('the person it answers to sees what it noticed, without being an admin; ?/matterClose → coworkers.matter_close', async () => {
+    matters = [{ id: 'x1', mayClose: true, told: 'Kim asks for an offer.' }]
+    expect(await load(loadEv())).toMatchObject({ matters, wouldPickUp: null })
+    calls = []
+    expect(await actions.matterClose!(ev({ user_id: 'cw1', matter_id: 'x1' }))).toEqual({ action: 'matterClose', ok: true, userId: 'cw1' })
+    expect(calls).toEqual([{ user: 'me', tool: 'coworkers.matter_close', input: { matter_id: 'x1' } }])
   })
 
   it('owner and admins see "Would pick up" (C7): subscriptions, the shadow decisions about it, agreement', async () => {
     role = 'admin'
     const data = (await load(loadEv())) as Record<string, unknown>
-    expect(calls.map((c) => c.tool)).toEqual(['coworkers.runs', 'coworkers.jobs_list', 'coworkers.event_subscriptions_get', 'decisions.log', 'decisions.kinds'])
-    expect(calls[3]!.input).toEqual({ kind: 'coworkers.event_mine', subject_user_id: 'cw1', limit: 20 })
+    expect(calls.map((c) => c.tool)).toEqual(['coworkers.runs', 'coworkers.jobs_list', 'coworkers.matters_list', 'coworkers.event_subscriptions_get', 'decisions.log', 'decisions.kinds'])
+    expect(calls[4]!.input).toEqual({ kind: 'coworkers.event_mine', subject_user_id: 'cw1', limit: 20 })
     expect(data.wouldPickUp).toEqual({
-      noticing: true,
+      kinds: [{ kind: 'channel_message', on: true }],
+      dailyRunLimit: 20,
+      runsToday: 2,
       lastDay: { ...counts, observed: 3, skipped_author_cap: 1 },
       agreement: { agreed: 3, compared: 4 },
       items: [
         {
           id: 'd1',
           at: '2026-11-23T09:00:00.000Z',
+          kind: 'channel_message',
           channel: 'launch',
           privateChannel: false,
           excerpt: 'Draft the post.',
@@ -84,12 +99,12 @@ describe('coworkers.seat-runs', () => {
   })
 
   it('?/eventSubscriptions → coworkers.event_subscriptions_set with the checked kinds; ?/labelDecision → decisions.label', async () => {
-    const on = await actions.eventSubscriptions(ev({ user_id: 'cw1', event_kinds: 'channel_message' }))
-    const off = await actions.eventSubscriptions(ev({ user_id: 'cw1' }))
+    const on = await actions.eventSubscriptions(ev({ user_id: 'cw1', event_kinds: 'channel_message', daily_run_limit: '20' }))
+    const off = await actions.eventSubscriptions(ev({ user_id: 'cw1', daily_run_limit: '5' }))
     const label = await actions.labelDecision(ev({ user_id: 'cw1', decision_id: 'd1', choice: 'no' }))
     expect(calls).toEqual([
-      expect.objectContaining({ user: 'me', tool: 'coworkers.event_subscriptions_set', input: { user_id: 'cw1', event_kinds: ['channel_message'] } }),
-      expect.objectContaining({ tool: 'coworkers.event_subscriptions_set', input: { user_id: 'cw1', event_kinds: [] } }),
+      expect.objectContaining({ user: 'me', tool: 'coworkers.event_subscriptions_set', input: { user_id: 'cw1', event_kinds: ['channel_message'], daily_run_limit: 20 } }),
+      expect.objectContaining({ tool: 'coworkers.event_subscriptions_set', input: { user_id: 'cw1', event_kinds: [], daily_run_limit: 5 } }),
       expect.objectContaining({ tool: 'decisions.label', input: { decision_id: 'd1', choice: 'no' } }),
     ])
     expect(on).toEqual({ action: 'eventSubscriptions', ok: true, userId: 'cw1' })

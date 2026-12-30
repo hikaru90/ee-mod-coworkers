@@ -4,7 +4,7 @@ import { isWakeRun, type CoworkerRunRow, type MemoryCoworkerRunStore, type NewCo
 
 /**
  * A co-worker's job that waits and continues by itself (coworker_wait): for an approval, a reply in
- * its thread or on its task, an answer by mail, or a date. A job is one durable session.
+ * its thread or on its task, an answer by mail, a sign-in in its browser, or a date. A job is one durable session.
  *
  * Waking has two steps, so that it happens once and survives a restart at any point:
  *   1. `fire`: the first event (or the tick, for a date) moves the wait open → fired. A second or
@@ -24,9 +24,14 @@ export const WAKE_LIMIT = 20
 export type CoworkerWaitRow = typeof coworkerWait.$inferSelect
 export type WaitKind = CoworkerWaitRow['kind']
 export type WaitOutcome = NonNullable<CoworkerWaitRow['outcome']>
-export type NewCoworkerWait = Omit<CoworkerWaitRow, 'id' | 'status' | 'outcome' | 'wakeRunId' | 'closedAt'>
+export type NewCoworkerWait = Omit<CoworkerWaitRow, 'id' | 'status' | 'outcome' | 'wakeRunId' | 'closedAt' | 'firedBy'>
 
-export type WaitMatch = { id: string } | { approvalId: string } | { mailThreadId: string }
+export type WaitMatch =
+  | { id: string }
+  | { approvalId: string }
+  | { mailThreadId: string }
+  /** The sign-ins this co-worker had asked for by then (an event that comes again ends no later wait). */
+  | { signInOf: string; by: Date }
 
 export type CoworkerWaitStore = {
   /** An open wait of the job for the same thing is replaced (a reply, a mail thread) or kept (an approval). */
@@ -38,8 +43,12 @@ export type CoworkerWaitStore = {
   wakeWithMessage(run: NewCoworkerRun, now: Date): Promise<CoworkerRunRow | null>
   /** `run` was asked for by a message or comment: it answers the reply waits its place had open by then. */
   answeredBy(run: CoworkerRunRow, now: Date): Promise<void>
-  /** open → fired, once. */
-  fire(match: WaitMatch, outcome: WaitOutcome, now: Date): Promise<CoworkerWaitRow[]>
+  /** open → fired, once; `by` names the event that did it. */
+  fire(match: WaitMatch, outcome: WaitOutcome, now: Date, by?: string): Promise<CoworkerWaitRow[]>
+  /** Whether that event closed a wait, now or when it was delivered before. */
+  wasFiredBy(by: string): Promise<boolean>
+  /** The run's answer was not posted: its question reached nobody, so it waits for no reply to it. */
+  dropReplies(runId: string, now: Date): Promise<void>
   /** The fired waits (made by `runId`). */
   listFired(runId?: string): Promise<CoworkerWaitRow[]>
   /** Open waits whose `until` has passed. */
@@ -74,7 +83,8 @@ export function newWait(
     coworkerUserId: run.coworkerUserId,
     runId: run.id,
     sessionId,
-    triggerKind: run.taskId ? 'assignment' : run.triggerKind === 'dm' ? 'dm' : 'mention',
+    // An event run lives in the direct message with the person the co-worker answers to.
+    triggerKind: run.taskId ? 'assignment' : run.triggerKind === 'dm' || run.triggerKind === 'event' ? 'dm' : 'mention',
     conversationId: run.taskId ? null : run.conversationId,
     threadRootId: run.taskId ? null : run.threadRootId,
     taskId: run.taskId,
@@ -86,6 +96,7 @@ export function newWait(
     note: wait.note ?? null,
     until: wait.until ?? new Date(now.getTime() + WAIT_MAX_DAYS * 86_400_000),
     untilIsLimit: wait.until === undefined,
+    matterId: run.matterId,
     createdAt: now,
   }
 }
@@ -104,6 +115,8 @@ export function wakeRun(w: CoworkerWaitRow, delegationChain: string[], now: Date
     taskId: w.taskId,
     triggerKey: wakeKeyOf(w.id),
     delegationChain,
+    // Nobody answered: it stays as limited as the run that set the job aside.
+    matterId: w.matterId,
   }
 }
 
@@ -122,6 +135,7 @@ export function wakeAgain(run: CoworkerRunRow, now: Date): NewCoworkerRun | null
     taskId: run.taskId,
     triggerKey: `${run.triggerKey}${AGAIN}`,
     delegationChain: run.delegationChain,
+    matterId: run.matterId,
   }
 }
 
@@ -154,8 +168,8 @@ export async function releaseWaits(d: WakeDeps, fired: readonly CoworkerWaitRow[
 }
 
 /** Something a job may be waiting for happened. */
-export async function wake(d: WakeDeps, match: WaitMatch, outcome: WaitOutcome): Promise<CoworkerRunRow[]> {
-  return releaseWaits(d, await d.waits.fire(match, outcome, nowOf(d)))
+export async function wake(d: WakeDeps, match: WaitMatch, outcome: WaitOutcome, by?: string): Promise<CoworkerRunRow[]> {
+  return releaseWaits(d, await d.waits.fire(match, outcome, nowOf(d), by))
 }
 
 export type ApprovalState = { id: string; status: 'pending' | 'approved' | 'denied' }
@@ -202,7 +216,7 @@ export class MemoryCoworkerWaitStore implements CoworkerWaitStore {
     )
     if (same && wait.kind === 'approval') return { ...same }
     if (same) Object.assign(same, { status: 'stopped', closedAt: wait.createdAt })
-    const row: CoworkerWaitRow = { ...wait, id: randomUUID(), status: 'open', outcome: null, wakeRunId: null, closedAt: null }
+    const row: CoworkerWaitRow = { ...wait, id: randomUUID(), status: 'open', outcome: null, wakeRunId: null, closedAt: null, firedBy: null }
     this.rows.push(row)
     return { ...row }
   }
@@ -232,11 +246,27 @@ export class MemoryCoworkerWaitStore implements CoworkerWaitStore {
     for (const w of this.openReplies(run, run.triggeredAt)) Object.assign(w, { status: 'woken', outcome: 'reply', wakeRunId: run.id, closedAt: now })
   }
 
-  async fire(match: WaitMatch, outcome: WaitOutcome, now: Date) {
+  async wasFiredBy(by: string) {
+    return this.rows.some((w) => w.firedBy === by)
+  }
+
+  async dropReplies(runId: string, now: Date) {
+    for (const w of this.rows) if (w.runId === runId && w.kind === 'reply' && w.status === 'open') Object.assign(w, { status: 'stopped', closedAt: now })
+  }
+
+  async fire(match: WaitMatch, outcome: WaitOutcome, now: Date, by?: string) {
     const hit = this.rows.filter(
-      (w) => w.status === 'open' && ('id' in match ? w.id === match.id : 'approvalId' in match ? w.approvalId === match.approvalId : w.mailThreadId === match.mailThreadId),
+      (w) =>
+        w.status === 'open' &&
+        ('id' in match
+          ? w.id === match.id
+          : 'approvalId' in match
+            ? w.approvalId === match.approvalId
+            : 'mailThreadId' in match
+              ? w.mailThreadId === match.mailThreadId
+              : w.kind === 'sign_in' && w.coworkerUserId === match.signInOf && w.createdAt <= match.by),
     )
-    for (const w of hit) Object.assign(w, { status: 'fired', outcome, closedAt: now })
+    for (const w of hit) Object.assign(w, { status: 'fired', outcome, closedAt: now, firedBy: by ?? null })
     return hit.map((w) => ({ ...w }))
   }
 
@@ -257,7 +287,7 @@ export class MemoryCoworkerWaitStore implements CoworkerWaitStore {
     if (!w) return null
     const maker = this.runs.rows.find((r) => r.id === w.runId)
     if (maker && (maker.status === 'running' || maker.status === 'queued')) return null
-    const asked = this.runs.rows.filter((r) => samePlace(r, w) && !isWakeRun(r)).map((r) => r.triggeredAt.getTime())
+    const asked = this.runs.rows.filter((r) => samePlace(r, w) && !isWakeRun(r) && r.triggerKind !== 'event').map((r) => r.triggeredAt.getTime())
     const since = Math.max(0, ...asked)
     const wakes = this.rows.filter((x) => x.jobId === w.jobId && x.status === 'woken' && x.closedAt!.getTime() > since).length
     const run = await this.runs.enqueue(wakeRun(w, maker?.delegationChain ?? [], now))

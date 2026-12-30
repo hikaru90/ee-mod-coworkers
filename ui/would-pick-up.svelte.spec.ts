@@ -5,15 +5,17 @@ import { page } from 'vitest/browser'
 import WouldPickUp from './would-pick-up.svelte'
 
 /**
- * "Would pick up" on a co-worker's profile (plan/phase-ai-coworkers.md C7): the switch for
- * channel messages, the counted outcomes (skipped ones too), the agreement line, and each
- * shadow decision with Clef's choice, its confidence, the link, and Theirs / Not theirs.
+ * What a co-worker notices, on its profile (plan/phase-ai-coworkers.md C7): a switch per kind of
+ * event, its runs a day, the counted outcomes (skipped ones too), the agreement line, and each
+ * decision with Clef's choice, its confidence, the link, and Theirs / Not theirs.
  */
 
-const counts: PickupCounts = { observed: 5, queued: 0, failed: 1, skipped_daily_cap: 1, skipped_author_cap: 2 }
+const counts: PickupCounts = { observed: 5, queued: 0, failed: 1, skipped_daily_cap: 1, skipped_author_cap: 2, skipped_run_limit: 3 }
+const kinds = (on: boolean) => (['channel_message', 'shared_mail', 'task_overdue', 'calendar', 'crm'] as const).map((kind) => ({ kind, on: on && kind === 'channel_message' }))
 const item: PickupItem = {
   id: 'd1',
   at: '2026-11-23T09:00:00.000Z',
+  kind: 'channel_message',
   channel: 'launch',
   privateChannel: false,
   excerpt: 'We need the launch post drafted by Friday.',
@@ -27,18 +29,23 @@ describe('WouldPickUp', () => {
   it('shows the switch, the counts, agreement and each decision with its mark buttons', async () => {
     render(WouldPickUp, {
       coworkerId: 'cw1',
-      noticing: true,
+      kinds: kinds(true),
+      dailyRunLimit: 20,
+      runsToday: 4,
       lastDay: counts,
       agreement: { agreed: 3, compared: 4 },
       items: [
         item,
         { ...item, id: 'd2', channel: 'leadership', privateChannel: true, excerpt: null, jevChoice: 'no', jevConfidence: 0.66, humanChoice: 'no' },
         { ...item, id: 'd3', jevChoice: null, jevConfidence: null },
+        { ...item, id: 'd4', kind: 'shared_mail', channel: '', excerpt: null, threadUrl: null },
       ],
     })
-    await expect.element(page.getByTestId('pickup-notice')).toBeChecked()
+    await expect.element(page.getByTestId('pickup-notice-channel_message')).toBeChecked()
+    await expect.element(page.getByTestId('pickup-notice-shared_mail')).not.toBeChecked()
+    await expect.element(page.getByTestId('pickup-limit')).toHaveValue(20)
     await expect.element(page.getByTestId('pickup-counts')).toHaveTextContent(
-      'Last 24 hours: 5 judged, 1 skipped because its daily budget was spent, 2 skipped because the author’s daily budget was spent, 1 failed.',
+      'Last 24 hours: 5 judged, 3 skipped because its runs for the day were used up, 1 skipped because its daily budget was spent, 2 skipped because the author’s daily budget was spent, 1 failed.',
     )
     await expect.element(page.getByTestId('pickup-agreement')).toHaveTextContent('Agrees with people’s marks 3 of 4 times.')
 
@@ -56,11 +63,12 @@ describe('WouldPickUp', () => {
 
     await expect.element(rows.nth(2).getByTestId('pickup-choice')).toHaveTextContent('Clef gave no answer')
     await expect.element(rows.nth(2).getByTestId('pickup-label-yes')).not.toBeInTheDocument()
+    await expect.element(rows.nth(3)).toHaveTextContent(/Mail in shared mailboxes it reads/)
   })
 
   it('switched off, nothing noticed yet, no marks yet', async () => {
-    render(WouldPickUp, { coworkerId: 'cw1', noticing: false, lastDay: { ...counts, observed: 0, failed: 0, skipped_daily_cap: 0, skipped_author_cap: 0 }, agreement: null, items: [] })
-    await expect.element(page.getByTestId('pickup-notice')).not.toBeChecked()
+    render(WouldPickUp, { coworkerId: 'cw1', kinds: kinds(false), dailyRunLimit: 20, runsToday: 0, lastDay: { ...counts, observed: 0, failed: 0, skipped_daily_cap: 0, skipped_author_cap: 0 }, agreement: null, items: [] })
+    await expect.element(page.getByTestId('pickup-notice-channel_message')).not.toBeChecked()
     await expect.element(page.getByTestId('pickup-empty')).toHaveTextContent('Nothing noticed yet.')
     await expect.element(page.getByTestId('pickup-agreement')).toHaveTextContent('No marks yet.')
   })

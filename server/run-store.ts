@@ -39,6 +39,8 @@ export type CoworkerRunRow = {
   triggerKey: string | null
   /** The co-workers that handed this run's work down, in order, origin person excluded (delegation.ts). */
   delegationChain: string[]
+  /** What it noticed by itself, when no person asked for this run: it then only reads and prepares (limited-tools.ts). */
+  matterId: string | null
 }
 
 export type NewCoworkerRun = {
@@ -55,6 +57,8 @@ export type NewCoworkerRun = {
   triggerKey: string | null
   /** [] for work a person started; a co-worker's hand-off carries nextDelegationChain(). */
   delegationChain: string[]
+  /** Set for a run an event started and for one that continues it; left out for every run somebody asked for. */
+  matterId?: string | null
 }
 
 export type CoworkerRunPatch = Partial<
@@ -85,6 +89,10 @@ export type ThreadRuns = {
 export type CoworkerRunStore = {
   /** Queues a turn; null when this co-worker already has one for that trigger message or trigger key (another process or a redelivery won). */
   enqueue(run: NewCoworkerRun): Promise<CoworkerRunRow | null>
+  /** Queues an event run unless the co-worker already had `limit` of them since `since` ('limit'); atomic across processes. */
+  enqueueEvent(run: NewCoworkerRun, limit: number, since: Date): Promise<CoworkerRunRow | 'limit' | null>
+  /** Its event runs triggered at or after `since`. */
+  countEvents(coworkerUserId: string, since: Date): Promise<number>
   get(id: string): Promise<CoworkerRunRow | null>
   /**
    * Claims a queued work run (rhythm, assignment): queued → running, atomically
@@ -175,6 +183,7 @@ export class MemoryCoworkerRunStore implements CoworkerRunStore {
     if (run.triggerKey && this.rows.some((r) => r.coworkerUserId === run.coworkerUserId && r.triggerKey === run.triggerKey)) return null
     const row: CoworkerRunRow = {
       ...run,
+      matterId: run.matterId ?? null,
       id: randomUUID(),
       status: 'queued',
       stopReason: null,
@@ -186,6 +195,15 @@ export class MemoryCoworkerRunStore implements CoworkerRunStore {
     }
     this.rows.push(row)
     return { ...row }
+  }
+
+  async countEvents(coworkerUserId: string, since: Date): Promise<number> {
+    return this.rows.filter((r) => r.coworkerUserId === coworkerUserId && r.triggerKind === 'event' && r.triggeredAt >= since).length
+  }
+
+  async enqueueEvent(run: NewCoworkerRun, limit: number, since: Date): Promise<CoworkerRunRow | 'limit' | null> {
+    if ((await this.countEvents(run.coworkerUserId, since)) >= limit) return 'limit'
+    return this.enqueue(run)
   }
 
   async withThread<T>(key: ThreadKey, fn: (runs: ThreadRuns) => Promise<T>): Promise<T> {

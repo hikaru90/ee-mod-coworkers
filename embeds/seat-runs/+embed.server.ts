@@ -1,8 +1,9 @@
 import { redirect } from '@sveltejs/kit'
 import { pageHost, readerLocale } from 'eigen-sdk/official'
 import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
-import type { EventSubscriptionsView } from '../../published/ports'
+import { COWORKER_EVENT_KINDS, type EventSubscriptionsView } from '../../published/ports'
 import { field, personRun, runAction, type PersonRunner } from '../../server/page-actions'
+import type { MatterItem } from '../../ui/noticed-matters.svelte'
 import type { JobItem } from '../../ui/open-jobs.svelte'
 import type { PickupCounts, PickupItem } from '../../ui/pickup-format'
 import type { RunItem } from '../../ui/run-format'
@@ -14,9 +15,11 @@ import type { RunItem } from '../../ui/run-format'
  * C6: its run log (coworkers.runs), for every member.
  * Its open jobs (coworkers.jobs_list), for every member; owner and admins stop one (?/jobStop →
  * coworkers.job_stop).
- * C7, for owner and admins: "Would pick up" — whether it notices new messages in its channels
+ * What it noticed by itself (coworkers.matters_list), for the person it answers to and for owner and
+ * admins, who close a matter as not useful (?/matterClose → coworkers.matter_close).
+ * C7, for owner and admins: which events it notices and how many runs a day they may start
  * (coworkers.event_subscriptions_get, ?/eventSubscriptions → coworkers.event_subscriptions_set),
- * its recent shadow decisions of kind coworkers.event_mine (decisions.log), the agreement line
+ * its recent decisions of kind coworkers.event_mine (decisions.log), the agreement line
  * (decisions.kinds) and a person's mark on a row (?/labelDecision → decisions.label).
  * Moved from the core's seat profile (src/routes/(nucleus)/settings/org/[id]) unchanged.
  */
@@ -37,13 +40,15 @@ const PICKUP_LIMIT = 20
 const RUN_LIMIT = 30
 
 export type WouldPickUp = {
-  noticing: boolean
+  kinds: EventSubscriptionsView['kinds']
+  dailyRunLimit: number
+  runsToday: number
   lastDay: PickupCounts
   agreement: { agreed: number; compared: number } | null
   items: PickupItem[]
 }
 
-export type SeatRunsData = { coworkerId: string; runs: RunItem[]; jobs: JobItem[]; mayStop: boolean; wouldPickUp: WouldPickUp | null }
+export type SeatRunsData = { coworkerId: string; runs: RunItem[]; jobs: JobItem[]; mayStop: boolean; matters: MatterItem[] | null; wouldPickUp: WouldPickUp | null }
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
 const choice = (v: string | null): 'yes' | 'no' | null => (v === 'yes' || v === 'no' ? v : null)
@@ -55,6 +60,8 @@ export function _pickupItem(d: DecisionLogEntry): PickupItem {
   return {
     id: d.id,
     at: text(d.input.at) ?? d.createdAt,
+    // Rows from before the other kinds name none.
+    kind: COWORKER_EVENT_KINDS.find((k) => k === d.input.eventKind) ?? 'channel_message',
     channel: text(d.input.channel) ?? '',
     privateChannel: d.input.privateChannel === true,
     excerpt: text(d.input.excerpt),
@@ -75,7 +82,9 @@ async function loadWouldPickUp(run: PersonRunner, user: { id: string }, coworker
   ])
   const kind = kinds.kinds.find((k) => k.id === EVENT_MINE_KIND)
   return {
-    noticing: subs.kinds.some((k) => k.kind === 'channel_message' && k.on),
+    kinds: subs.kinds,
+    dailyRunLimit: subs.dailyRunLimit,
+    runsToday: subs.runsToday,
     lastDay: subs.lastDay,
     agreement: kind && kind.humanCompared > 0 ? { agreed: kind.humanAgreed, compared: kind.humanCompared } : null,
     items: log.decisions.map(_pickupItem),
@@ -97,8 +106,9 @@ export const load: PageServerLoad = async ({ locals, params }) => {
   const runs = (await _seatRunsDeps.run<{ runs: RunItem[] }>(user, 'coworkers.runs', { user_id: coworkerId, limit: RUN_LIMIT })).runs
   const { jobs } = await _seatRunsDeps.run<{ jobs: JobItem[] }>(user, 'coworkers.jobs_list', { user_id: coworkerId })
   const mayStop = role === 'owner' || role === 'admin'
+  const { matters } = await _seatRunsDeps.run<{ matters: MatterItem[] }>(user, 'coworkers.matters_list', { user_id: coworkerId })
   const wouldPickUp = mayStop ? await loadWouldPickUp(_seatRunsDeps.run, user, coworkerId) : null
-  return { coworkerId, runs, jobs, mayStop, wouldPickUp } satisfies SeatRunsData
+  return { coworkerId, runs, jobs, mayStop, matters: mayStop || matters.some((x) => x.mayClose || x.told !== null) ? matters : null, wouldPickUp } satisfies SeatRunsData
 }
 
 export const actions: Actions = {
@@ -116,13 +126,27 @@ export const actions: Actions = {
     )
   },
 
-  /** "Notice new messages in its channels" (C7): coworkers.event_subscriptions_set with the checked kinds. */
+  /** "Not useful" on something it noticed: coworkers.matter_close. */
+  matterClose: async ({ locals, request }) => {
+    const user = locals.user
+    if (!user) throw redirect(302, '/login')
+    const form = await request.formData()
+    const userId = field(form, 'user_id')
+    const input = { matter_id: field(form, 'matter_id') }
+    return runAction(
+      'matterClose',
+      { attempted: 'Closing something an AI co-worker noticed', tool: 'coworkers.matter_close', input, userId, log: 'settings/org/[id]', locale: await readerLocale({ request, locals }) },
+      () => _seatRunsDeps.run(user, 'coworkers.matter_close', input),
+    )
+  },
+
+  /** The kinds it notices and its runs a day: coworkers.event_subscriptions_set. */
   eventSubscriptions: async ({ locals, request }) => {
     const user = locals.user
     if (!user) throw redirect(302, '/login')
     const form = await request.formData()
     const userId = field(form, 'user_id')
-    const input = { user_id: userId, event_kinds: form.getAll('event_kinds').map(String) }
+    const input = { user_id: userId, event_kinds: form.getAll('event_kinds').map(String), daily_run_limit: Number(field(form, 'daily_run_limit')) }
     return runAction(
       'eventSubscriptions',
       { attempted: 'Choosing which events an AI co-worker notices', tool: 'coworkers.event_subscriptions_set', input, userId, log: 'settings/org/[id]', locale: await readerLocale({ request, locals }) },

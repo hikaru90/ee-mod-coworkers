@@ -5,7 +5,7 @@
     threadUrl: string | null
     taskUrl: string | null
     hidden: boolean
-    waits: { kind: 'approval' | 'reply' | 'mail_answer' | 'date'; tool: string | null; note: string | null; since: string; until: string }[]
+    waits: { kind: 'approval' | 'reply' | 'mail_answer' | 'sign_in' | 'date'; tool: string | null; note: string | null; since: string; until: string }[]
   }
 </script>
 
@@ -32,6 +32,8 @@
         return m.coworkers_job_wait_reply()
       case 'mail_answer':
         return m.coworkers_job_wait_mail_answer()
+      case 'sign_in':
+        return m.coworkers_job_wait_sign_in()
       case 'date':
         return m.coworkers_job_wait_date()
     }

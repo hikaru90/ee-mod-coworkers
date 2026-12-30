@@ -131,6 +131,8 @@ const FIELD_LABELS: Record<string, CoworkersMessageKey> = {
   conversation_id: 'coworkers_field_label_conversation_id',
   rhythm_id: 'coworkers_field_label_rhythm_id',
   job_id: 'coworkers_field_label_job_id',
+  matter_id: 'coworkers_field_label_matter_id',
+  daily_run_limit: 'coworkers_field_label_daily_run_limit',
 }
 
 /** The service's own sentence for a refusal (who may, cycles, the pool, …); a field the schema refused, by name. In the reader's language. */
