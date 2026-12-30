@@ -285,7 +285,7 @@ export async function liveEventDeps(agent: ModuleAgentRuntimeService): Promise<C
   return {
     matters: liveMatterStore,
     decide: async (input) => {
-      const r = await agent.asUser(input.coworker.id, () => decisions.decide(coworkerEventTell, input, { requestedBy: input.coworker.id }))
+      const r = await agent.asUser(input.coworker.id, () => decisions.decide(coworkerEventTell, input, { requestedBy: input.coworker.id, subjectUserId: input.coworker.id }))
       if (r.outcome !== 'decided') throw new Error(`coworkers.event_tell is enforced but answered ${r.outcome} for matter ${input.matter.id}`)
       return r.choice
     },
