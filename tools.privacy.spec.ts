@@ -63,7 +63,7 @@ const human = (id: string, role: OrgMember['role'], minute: number): OrgMember =
 async function setup(on: boolean) {
   const store = memoryCoworkerStore([human('olga', 'owner', 0), human('hana', 'member', 1), human('mo', 'member', 2), human('ari', 'admin', 3)])
   await store.insertCoworker({
-    user: { id: 'cw1', name: 'Marketing', email: 'marketing.cw1@coworkers.ee', image: null, avatarSha256: null, createdAt: new Date(at.getTime() + 600_000) },
+    user: { id: 'cw1', name: 'Marketing', email: 'marketing.cw1@coworker.invalid', image: null, avatarSha256: null, createdAt: new Date(at.getTime() + 600_000) },
     profile: {
       userId: 'cw1',
       slug: 'marketing',
@@ -145,7 +145,7 @@ describe('co-worker views under privacy mode', () => {
     expect(coworkers[0]!.accountableHumans.map((h) => h.name)).toEqual(['Hana', 'Olga'])
     const one = (await tool('coworkers.get').handler(as('mo'), { user_id: 'cw1' })) as CoworkerView
     expect(one.accountableHuman!.name).toBe('Hana')
-    expect(one.email).toBe('marketing.cw1@coworkers.ee')
+    expect(one.email).toBe('marketing.cw1@coworker.invalid')
   })
 
   it('on: a hidden accountable human reads "Hidden person"; its reports-to ids stay so saving the card keeps them', async () => {

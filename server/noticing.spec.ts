@@ -48,7 +48,7 @@ const view = (id: string) => ({
   id, name: id, slug: id, title: 'Sales', lens: 'Lens', accountabilities: ['Offers'], agentId: `coworker-${id}`, enabled: true, removedAt: null, dailyCapUsd: 5, modelId: 'm', modelLabel: 'm',
   accountableHuman: { id: 'olga', name: 'olga', reason: 'chain' }, accountableHumans: [{ id: 'olga', name: 'olga', reason: 'chain' }], reportsToUserId: 'olga', reportsToUserIds: ['olga'],
 })
-const person = (id: string, kind: 'human' | 'coworker') => ({ id, name: id, email: `${id}@k.co`, kind })
+const person = (id: string, kind: 'human' | 'coworker') => ({ id, name: id, email: kind === 'coworker' ? `${id}.${id}@coworker.invalid` : `${id}@k.co`, kind })
 
 function heard(authorId: string, body: string): HeardMessage {
   clock += 1000

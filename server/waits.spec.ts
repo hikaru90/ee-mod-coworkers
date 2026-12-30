@@ -43,7 +43,7 @@ function message(authorId: string, body: string, id = `m${thread.length}`): Msg 
 
 /** A process: its own turns over the same stores (a second one = after a restart). */
 function startProcess(): CoworkerTurns {
-  const person = (id: string, kind: 'human' | 'coworker') => ({ id, name: id, email: kind === 'coworker' ? `${id}.${id}@coworkers.ee` : `${id}@k.co`, kind })
+  const person = (id: string, kind: 'human' | 'coworker') => ({ id, name: id, email: kind === 'coworker' ? `${id}.${id}@coworker.invalid` : `${id}@k.co`, kind })
   const view = {
     id: 'mia', name: 'mia', slug: 'mia', title: 'Marketing', lens: 'Lens', accountabilities: [], agentId: 'coworker-mia', enabled: true, removedAt: null, dailyCapUsd: 5,
     accountableHuman: { id: 'olga', name: 'olga', reason: 'chain' }, accountableHumans: [{ id: 'olga', name: 'olga', reason: 'chain' }], reportsToUserId: 'olga', reportsToUserIds: ['olga'],
@@ -91,6 +91,8 @@ function startProcess(): CoworkerTurns {
         throw new Error('no matter in this spec')
       },
     },
+    // Nor learned: that is procedure-turns.spec.ts.
+    procedures: { near: async () => [], saveSteps: async () => {}, finished: async () => null, learn: async () => {} },
     now,
   })
 }

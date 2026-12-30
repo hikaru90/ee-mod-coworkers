@@ -54,7 +54,7 @@ beforeEach(() => {
       getConversation: async (id: string) => ({ id, name: 'sales', archived: false, ...where }),
       getMessage: async (id: string) => messages.find((m) => m.id === id) ?? null,
       memberIds: async () => ['mia', 'olga'],
-      listPeople: async () => [{ id: 'mia', name: 'mia', email: 'mia@k.co', kind: 'coworker' }, { id: 'olga', name: 'olga', email: 'olga@k.co', kind: 'human' }],
+      listPeople: async () => [{ id: 'mia', name: 'mia', email: 'mia.mia@coworker.invalid', kind: 'coworker' }, { id: 'olga', name: 'olga', email: 'olga@k.co', kind: 'human' }],
       canUse: async () => true,
       listMessages: async () => ({ messages, hasMore: false }),
       listThread: async (_u: string, root: string) => ({ parent: messages.find((m) => m.id === root)!, replies: messages.filter((m) => m.parentId === root) }),
