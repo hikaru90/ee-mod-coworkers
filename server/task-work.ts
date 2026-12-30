@@ -70,6 +70,12 @@ export function startCoworkerWork(runId: string): void {
   )
 }
 
+/** Starts a queued run of any kind (a waiting job goes on in its thread or on its task). */
+export function startCoworkerRun(run: CoworkerRunRow): void {
+  const turns = runningCoworkerTurns().turns
+  outsideRequestDb(() => turns.start(run)).catch((err: unknown) => console.error('[coworkers] a co-worker run failed', { runId: run.id, err }))
+}
+
 /** Live AssignedTaskDeps.coworkerWork: the database queue and this process's turns. */
 export async function liveCoworkerTaskWork(e: CoworkerTaskEvent): Promise<void> {
   // Fail before queuing when this process cannot run it (a queued run would wait for another process's sweep).

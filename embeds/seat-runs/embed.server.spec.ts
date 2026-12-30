@@ -33,6 +33,7 @@ beforeEach(() => {
   _seatRunsDeps.run = (async (user: { id: string }, tool: string, input: unknown) => {
     calls.push({ user: user.id, tool, input })
     if (tool === 'coworkers.runs') return { runs: [{ id: 'run-1', triggerKind: 'rhythm', status: 'done' }] }
+    if (tool === 'coworkers.jobs_list') return { jobs: [] }
     if (tool === 'coworkers.event_subscriptions_get') {
       return { userId: 'cw1', kinds: [{ kind: 'channel_message', on: true }], lastHour: counts, lastDay: { ...counts, observed: 3, skipped_author_cap: 1 } }
     }
@@ -48,17 +49,20 @@ const ev = (form: Record<string, string>) =>
   ({ locals, params: {}, request: new Request('http://x/_embed/coworkers/seat-runs', { method: 'POST', body: new URLSearchParams(form) }) }) as never
 
 describe('coworkers.seat-runs', () => {
-  it('a member sees the run log (coworkers.runs, 30) and no "Would pick up"', async () => {
+  it('a member sees the run log (coworkers.runs, 30), the open jobs without Stop and no "Would pick up"', async () => {
     const data = (await load(loadEv())) as Record<string, unknown>
-    expect(calls).toEqual([{ user: 'me', tool: 'coworkers.runs', input: { user_id: 'cw1', limit: 30 } }])
-    expect(data).toEqual({ coworkerId: 'cw1', runs: [{ id: 'run-1', triggerKind: 'rhythm', status: 'done' }], wouldPickUp: null })
+    expect(calls).toEqual([
+      { user: 'me', tool: 'coworkers.runs', input: { user_id: 'cw1', limit: 30 } },
+      { user: 'me', tool: 'coworkers.jobs_list', input: { user_id: 'cw1' } },
+    ])
+    expect(data).toEqual({ coworkerId: 'cw1', runs: [{ id: 'run-1', triggerKind: 'rhythm', status: 'done' }], jobs: [], mayStop: false, wouldPickUp: null })
   })
 
   it('owner and admins see "Would pick up" (C7): subscriptions, the shadow decisions about it, agreement', async () => {
     role = 'admin'
     const data = (await load(loadEv())) as Record<string, unknown>
-    expect(calls.map((c) => c.tool)).toEqual(['coworkers.runs', 'coworkers.event_subscriptions_get', 'decisions.log', 'decisions.kinds'])
-    expect(calls[2]!.input).toEqual({ kind: 'coworkers.event_mine', subject_user_id: 'cw1', limit: 20 })
+    expect(calls.map((c) => c.tool)).toEqual(['coworkers.runs', 'coworkers.jobs_list', 'coworkers.event_subscriptions_get', 'decisions.log', 'decisions.kinds'])
+    expect(calls[3]!.input).toEqual({ kind: 'coworkers.event_mine', subject_user_id: 'cw1', limit: 20 })
     expect(data.wouldPickUp).toEqual({
       noticing: true,
       lastDay: { ...counts, observed: 3, skipped_author_cap: 1 },
@@ -91,6 +95,12 @@ describe('coworkers.seat-runs', () => {
     expect(on).toEqual({ action: 'eventSubscriptions', ok: true, userId: 'cw1' })
     expect(off).toEqual({ action: 'eventSubscriptions', ok: true, userId: 'cw1' })
     expect(label).toEqual({ action: 'labelDecision', ok: true, userId: 'cw1' })
+  })
+
+  it('?/jobStop → coworkers.job_stop', async () => {
+    const out = await actions.jobStop!(ev({ user_id: 'cw1', job_id: 'j1' }))
+    expect(calls).toEqual([expect.objectContaining({ user: 'me', tool: 'coworkers.job_stop', input: { job_id: 'j1' } })])
+    expect(out).toEqual({ action: 'jobStop', ok: true, userId: 'cw1' })
   })
 
   it('signed out → /login', async () => {

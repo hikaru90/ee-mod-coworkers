@@ -21,7 +21,7 @@ describe('coworkerAgentConfig — the pinned direct tools', () => {
   })
 
   it('pins the tools its prompts tell it to use (tasks.complete), never the ones it must not call itself', () => {
-    expect(COWORKER_DIRECT_TOOLS).toEqual(expect.arrayContaining(['tasks.complete', 'messages.read', 'messages.thread']))
+    expect(COWORKER_DIRECT_TOOLS).toEqual(expect.arrayContaining(['tasks.complete', 'coworkers.wait', 'messages.read', 'messages.thread']))
     // The turn posts its answer for it: posting or commenting itself is not on its direct surface.
     expect(COWORKER_DIRECT_TOOLS).not.toContain('messages.post')
     expect(COWORKER_DIRECT_TOOLS).not.toContain('tasks.comment')

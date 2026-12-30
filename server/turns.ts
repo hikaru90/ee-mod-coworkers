@@ -1,5 +1,5 @@
 import type { RhythmRow } from './rhythms'
-import type { CoworkerRunPatch, CoworkerRunRow, CoworkerRunStore, ThreadKey } from './run-store'
+import type { CoworkerRunPatch, CoworkerRunRow, CoworkerRunStore, NewCoworkerRun, ThreadKey } from './run-store'
 import type { CoworkerView, OrgChartEntry } from './service'
 import { mentionHandleOf } from '../published/handle'
 import { toolErrorCode } from 'eigen-sdk/official'
@@ -9,8 +9,9 @@ import type { CoworkerAssignedTask as AssignedTaskView, ModuleAiSource as SlotSo
 import { coworkersHost } from './host'
 import type { CoworkerReplyDueInput } from '../decision-kinds'
 import { assembleCoworkerPrompt, coworkerTurnInput, type CoworkerPromptInput, type PromptPerson } from './prompt'
-import { decideClaim, isThreadTurn } from './run-store'
+import { decideClaim, isThreadTurn, isWakeRun } from './run-store'
 import { coworkerRunSessionId, coworkerSessionId, coworkerTaskSessionId, coworkerTriggerFor, TASK_COMMENT_KEY, threadRootOf } from './triggers'
+import { limitOf, newWait, releaseWaits, WAIT_MAX_DAYS, WAKE_LIMIT, type CoworkerWaitRow, type CoworkerWaitStore } from './waits'
 
 /**
  * The co-worker turn in Messages (plan/phase-ai-coworkers.md §5, §6, C3).
@@ -45,6 +46,10 @@ import { coworkerRunSessionId, coworkerSessionId, coworkerTaskSessionId, coworke
  * work is done. Every finished or stopped work run lands in the "Needs you" of
  * the co-worker's accountable human, and for an assignment of the assigner.
  *
+ * A job that waits (waits.ts) continues in a run of its own, in the same thread or on the same task
+ * and in the same durable session: queued by whatever it waited for, with the co-worker's note and what
+ * happened in its prompt. A call that needs a person's approval makes such a wait by itself.
+ *
  * Event runs (C7) exist only once the kind coworkers.event_mine is enforced (events.ts): a
  * channel message Clef judged the co-worker's queues one, and it answers in that message's
  * thread (it must still be a member; a deleted message stops it). In shadow none is queued.
@@ -67,7 +72,7 @@ export type CoworkerDirectory = {
 export type CoworkerAgents = {
   /** Re-reads the enabled co-workers into the runtime (model, cap, prompt function). */
   reload(): Promise<void>
-  dispatch(agentId: string, sessionId: string, input: string, options: { requestedBy?: string; turnId: string }): Promise<string>
+  dispatch(agentId: string, sessionId: string, input: string, options: { requestedBy?: string; turnId: string; onApproval(approval: { approvalId: string; tool: string }): void }): Promise<string>
 }
 
 /** The assembled prompt of each running turn, by session, for the agent's `instructions` function. */
@@ -99,6 +104,7 @@ export type CoworkerTurnsDeps = {
   /** Where the company's calls go: on eigenInference a stop note names no model or provider (wish 60bd7be2). */
   aiSource: () => Promise<SlotSource>
   runs: CoworkerRunStore
+  waits: CoworkerWaitStore
   messages: CoworkerMessages
   coworkers: CoworkerDirectory
   /** The company as the co-worker may read it (name, what it does, brand voice). */
@@ -135,7 +141,7 @@ export type CoworkerTurnsDeps = {
   staleAfterMs?: number
 }
 
-export type StopNoteReason = Exclude<CoworkerStopReason, 'unavailable' | 'not_member' | 'task_unavailable'>
+export type StopNoteReason = Exclude<CoworkerStopReason, 'unavailable' | 'not_member' | 'task_unavailable'> | 'limit_days' | 'limit_wakes'
 
 /** The short note a co-worker posts when a turn cannot answer: where things stand, and its accountable human(s). */
 export function stopNote(input: {
@@ -162,8 +168,18 @@ export function stopNote(input: {
       return `I couldn't work on this${detail}. ${human}, please take a look; I won't retry on my own.`
     case 'interrupted':
       return `My turn here was interrupted (the server restarted while I was working). ${human}, ask me again if you still need an answer.`
+    case 'limit_days':
+      return `I waited ${WAIT_MAX_DAYS} days here and nothing came, so I'm stopping. ${human}, tell me here if I should carry on.`
+    case 'limit_wakes':
+      return `I picked this up ${WAKE_LIMIT} times on my own and it still isn't done, so I'm stopping. ${human}, tell me here how to carry on.`
   }
 }
+
+/** What the run log says when a waiting job ran into one of its limits. */
+const LIMIT_ERROR = {
+  limit_days: `nothing came within ${WAIT_MAX_DAYS} days`,
+  limit_wakes: `the job was continued ${WAKE_LIMIT} times without getting done`,
+} as const
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -189,6 +205,8 @@ export class CoworkerTurns {
   private readonly inFlight = new Set<Promise<void>>()
   private readonly draining = new Map<string, Promise<void>>()
   private readonly again = new Set<string>()
+  /** The run of each session that is with the model right now (coworkers.wait finds its job here). */
+  private readonly active = new Map<string, CoworkerRunRow>()
   private stopped = false
 
   constructor(private readonly deps: CoworkerTurnsDeps) {
@@ -238,6 +256,18 @@ export class CoworkerTurns {
     return this.track(this.workRun(runId))
   }
 
+  /** Starts a queued run, whichever kind it is. */
+  start(run: CoworkerRunRow): Promise<void> {
+    if (!isThreadTurn(run)) return this.work(run.id)
+    if (!run.conversationId) throw new Error(`co-worker run ${run.id} answers in a thread but names no conversation`)
+    return this.stopped ? Promise.resolve() : this.drain(run.coworkerUserId, { conversationId: run.conversationId, threadRootId: run.threadRootId })
+  }
+
+  /** The run whose model call runs in `sessionId` in this process; null when none does. */
+  activeRun(sessionId: string): CoworkerRunRow | null {
+    return this.active.get(sessionId) ?? null
+  }
+
   /**
    * Drains every thread with a queued or running turn: at start (turns queued
    * before a restart) and on a sweep, so a turn whose process died is recovered
@@ -256,7 +286,7 @@ export class CoworkerTurns {
         continue
       }
       const lost = await this.deps.runs.interruptIfStale(r.id, staleBefore, this.now())
-      if (lost) drains.push(this.track(this.afterWork(lost, null, 'interrupted')))
+      if (lost && !(await this.wakeAgain(lost))) drains.push(this.track(this.afterWork(lost, null, 'interrupted')))
     }
     for (const r of unfinished.filter(isThreadTurn)) {
       if (!r.conversationId) continue
@@ -285,12 +315,34 @@ export class CoworkerTurns {
       conversationKind: c.kind,
       people,
     })
-    if (!kind) return
+    const key: ThreadKey = { conversationId: c.id, threadRootId: threadRootOf(m, c.kind) }
+    // The co-worker waits for a reply in this thread: the next message by somebody else is it, @mention or not.
+    const awaited = m.authorId !== coworkerId && !m.deleted && m.call === null && (await this.deps.waits.hasOpenReply(coworkerId, key))
+    if (!kind && !awaited) return
     // A member of the conversation: it may post there, like a person (a private channel it is not in does not ask it).
     if (!(await d.canUse(coworkerId, c, 'edit'))) return
     // Switched off or removed in any process since this one loaded it: it does not take turns.
     const view = await this.deps.coworkers.get(coworkerId)
     if (!view.enabled || view.removedAt) return
+    const run: NewCoworkerRun = {
+      coworkerUserId: coworkerId,
+      triggerKind: kind ?? (c.kind === 'dm' ? 'dm' : 'mention'),
+      conversationId: key.conversationId,
+      threadRootId: key.threadRootId,
+      triggerMessageId: m.id,
+      requestedByUserId: m.authorId,
+      triggeredAt: new Date(m.createdAt),
+      rhythmId: null,
+      taskId: null,
+      triggerKey: null,
+      // A message turn starts no task chain; the thread budget bounds message ping-pong.
+      delegationChain: [],
+    }
+    if (awaited && (await this.deps.waits.wakeWithMessage(run, this.now()))) {
+      await this.drain(coworkerId, key)
+      return
+    }
+    if (!kind) return
     // Wish 7232634b: the co-worker answers only when the message calls for a reply (Clef decides; never the LLM, never keywords).
     const author = people.find((p) => p.id === m.authorId)
     const due = await this.deps.replyDue({
@@ -306,21 +358,7 @@ export class CoworkerTurns {
       },
     })
     if (!due) return
-    const key: ThreadKey = { conversationId: c.id, threadRootId: threadRootOf(m, c.kind) }
-    await this.deps.runs.enqueue({
-      coworkerUserId: coworkerId,
-      triggerKind: kind,
-      conversationId: key.conversationId,
-      threadRootId: key.threadRootId,
-      triggerMessageId: m.id,
-      requestedByUserId: m.authorId,
-      triggeredAt: new Date(m.createdAt),
-      rhythmId: null,
-      taskId: null,
-      triggerKey: null,
-      // A message turn starts no task chain; the thread budget bounds message ping-pong.
-      delegationChain: [],
-    })
+    await this.deps.runs.enqueue(run)
     // Every process that heard it drains: the claim decides who runs it (a redelivery finds it queued or running).
     await this.drain(coworkerId, key)
   }
@@ -366,7 +404,7 @@ export class CoworkerTurns {
         }
         return decided
       })
-      for (const r of decision.interrupted) await this.postNote(r, 'interrupted')
+      for (const r of decision.interrupted) if (!(await this.wakeAgain(r))) await this.postNote(r, 'interrupted')
       const next = decision.next
       if (next.kind === 'busy' || next.kind === 'empty') return
       if (unreadable !== null || thread === null) continue
@@ -407,7 +445,7 @@ export class CoworkerTurns {
   }
 
   private async runTurn(run: CoworkerRunRow, c: Conversation, thread: ThreadView, turnsUsed: number): Promise<void> {
-    const sessionId = coworkerSessionId(run.coworkerUserId, c.id, run.threadRootId)
+    let sessionId = coworkerSessionId(run.coworkerUserId, c.id, run.threadRootId)
     const beat = setInterval(() => {
       this.deps.runs.update(run.id, { heartbeatAt: this.now() }).catch((err: unknown) => console.error('[coworkers] turn heartbeat failed', { runId: run.id, err }))
     }, this.heartbeatMs)
@@ -421,19 +459,24 @@ export class CoworkerTurns {
         await this.finish(run, { status: 'stopped', stopReason: 'unavailable', error: 'the co-worker was switched off or removed before this turn ran' })
         return
       }
+      const woken = await this.wokenBy(run)
+      const limit = limitOf(woken)
+      if (limit) {
+        await this.finish(run, { status: 'stopped', error: LIMIT_ERROR[limit] })
+        await this.postNote(run, limit, undefined, view)
+        await this.afterWork(run, view, null)
+        return
+      }
+      // A job that began in another session of this thread (a check-in, an event) continues in that one.
+      sessionId = woken[0]?.sessionId ?? sessionId
       stopTyping = this.deps.typing({ conversationId: c.id, threadRootId: run.threadRootId, userId: run.coworkerUserId })
       await this.deps.agents.reload()
-      const prompt = await this.promptInput(run, view, c, thread, turnsUsed)
+      const prompt = await this.withJob(run, woken, await this.promptInput(run, view, c, thread, turnsUsed))
       this.deps.prompts.set(sessionId, assembleCoworkerPrompt(prompt))
       promptSet = true
       let reply: string
       try {
-        reply = await this.deps.inTrace(run.id, () =>
-          this.deps.agents.dispatch(view!.agentId, sessionId, coworkerTurnInput(prompt.trigger), {
-            ...(run.requestedByUserId ? { requestedBy: run.requestedByUserId } : {}),
-            turnId: run.id,
-          }),
-        )
+        reply = await this.dispatchTurn(run, view.agentId, sessionId, prompt)
       } catch (err) {
         const costUsd = await this.deps.turnCost(run.coworkerUserId, run.id)
         const capped = toolErrorCode(err) === 'budget_exceeded'
@@ -465,7 +508,68 @@ export class CoworkerTurns {
       stopTyping()
       clearInterval(beat)
       if (promptSet) this.deps.prompts.delete(sessionId)
+      await this.settleWaits(run)
     }
+  }
+
+  /** The turn's model call. A call that has to wait for a person's approval becomes a wait of its job at once. */
+  private async dispatchTurn(run: CoworkerRunRow, agentId: string, sessionId: string, prompt: CoworkerPromptInput): Promise<string> {
+    const recorded: Promise<unknown>[] = []
+    this.active.set(sessionId, run)
+    try {
+      return await this.deps.inTrace(run.id, () =>
+        this.deps.agents.dispatch(agentId, sessionId, coworkerTurnInput(prompt.trigger, prompt.woken), {
+          ...(run.requestedByUserId ? { requestedBy: run.requestedByUserId } : {}),
+          turnId: run.id,
+          onApproval: ({ approvalId, tool }) => {
+            recorded.push(
+              this.deps.waits
+                .add(newWait(run, sessionId, { kind: 'approval', approvalId, tool }, this.now()))
+                .catch((err: unknown) => console.error('[coworkers] recording the wait for an approval failed; the job will not continue by itself', { runId: run.id, approvalId, err })),
+            )
+          },
+        }),
+      )
+    } finally {
+      await Promise.all(recorded)
+      this.active.delete(sessionId)
+    }
+  }
+
+  /** The waits this run continues; a run a message or comment asked for also answers the reply its place waited for. */
+  private async wokenBy(run: CoworkerRunRow): Promise<CoworkerWaitRow[]> {
+    if (run.triggerMessageId || run.triggerKey?.startsWith(TASK_COMMENT_KEY)) await this.deps.waits.answeredBy(run, this.now())
+    return this.deps.waits.wokenBy(run.id)
+  }
+
+  /** The prompt with what the job waited for, and whether its turn before this one was cut off in the middle. */
+  private async withJob(run: CoworkerRunRow, woken: CoworkerWaitRow[], prompt: CoworkerPromptInput): Promise<CoworkerPromptInput> {
+    const before = await this.deps.runs.previousTurn(run)
+    return {
+      ...prompt,
+      woken: woken.map((w) => ({ kind: w.kind, outcome: w.outcome!, tool: w.tool, note: w.note, since: w.createdAt.toISOString() })),
+      interrupted: before?.stopReason === 'interrupted',
+    }
+  }
+
+  /** The run has ended: what came for its job meanwhile wakes it now. A failure is made up for by the tick. */
+  private async settleWaits(run: CoworkerRunRow): Promise<void> {
+    try {
+      await releaseWaits({ waits: this.deps.waits, start: (r) => this.startLogged(r), now: this.now }, await this.deps.waits.listFired(run.id))
+    } catch (err) {
+      console.error('[coworkers] continuing the job of an ended run failed', { runId: run.id, err })
+    }
+  }
+
+  /** A wake run whose process died is queued once more (nobody asked for it who could ask again); false for any other run. */
+  private async wakeAgain(lost: CoworkerRunRow): Promise<boolean> {
+    const run = await this.deps.waits.requeue(lost, this.now())
+    if (run) this.startLogged(run)
+    return run !== null
+  }
+
+  private startLogged(run: CoworkerRunRow): void {
+    this.start(run).catch((err: unknown) => console.error('[coworkers] a continued job failed', { runId: run.id, err }))
   }
 
   private async finish(run: CoworkerRunRow, patch: CoworkerRunPatch): Promise<void> {
@@ -604,11 +708,13 @@ export class CoworkerTurns {
         : null,
       trigger: {
         kind: run.triggerKind,
+        ...(isWakeRun(run) ? { continuing: true } : {}),
         from: person(run.requestedByUserId),
         body: work ? work.triggerBody : triggerMessage && !triggerMessage.deletedAt ? triggerMessage.body : '(the message was deleted)',
         ...(work?.followUp ? { followUp: true } : {}),
       },
-      turnsLeft: turnsUsed === null ? null : this.budget - turnsUsed,
+      // A job that continues by itself may run in a thread whose turns are used up.
+      turnsLeft: turnsUsed === null ? null : Math.max(1, this.budget - turnsUsed),
     }
   }
 
@@ -640,6 +746,12 @@ export class CoworkerTurns {
         await this.finish(run, { status: 'stopped', stopReason: 'unavailable', error: 'the co-worker was switched off or removed before this turn ran' })
         return await this.afterWork(run, view, null)
       }
+      const woken = await this.wokenBy(run)
+      const limit = limitOf(woken)
+      if (limit) {
+        await this.finish(run, { status: 'stopped', error: LIMIT_ERROR[limit] })
+        return await this.afterWork(run, view, limit)
+      }
       const prepared =
         run.triggerKind === 'rhythm'
           ? await this.prepareRhythm(run, view)
@@ -651,17 +763,14 @@ export class CoworkerTurns {
         return await this.afterWork(run, view, null)
       }
       await this.deps.agents.reload()
-      this.deps.prompts.set(prepared.sessionId, assembleCoworkerPrompt(prepared.prompt))
+      // A check-in starts fresh; an earlier turn in its channel is not its own.
+      const prompt = run.triggerKind === 'rhythm' ? prepared.prompt : await this.withJob(run, woken, prepared.prompt)
+      this.deps.prompts.set(prepared.sessionId, assembleCoworkerPrompt(prompt))
       sessionId = prepared.sessionId
       const agentId = view.agentId
       let reply: string
       try {
-        reply = await this.deps.inTrace(run.id, () =>
-          this.deps.agents.dispatch(agentId, prepared.sessionId, coworkerTurnInput(prepared.prompt.trigger), {
-            ...(run.requestedByUserId ? { requestedBy: run.requestedByUserId } : {}),
-            turnId: run.id,
-          }),
-        )
+        reply = await this.dispatchTurn(run, agentId, prepared.sessionId, prompt)
       } catch (err) {
         const costUsd = await this.deps.turnCost(run.coworkerUserId, run.id)
         const capped = toolErrorCode(err) === 'budget_exceeded'
@@ -689,6 +798,8 @@ export class CoworkerTurns {
         await this.finish(run, { status: 'failed', stopReason: 'post_error', costUsd, error: errorText(err) })
         return await this.afterWork(run, view, 'post_error', errorText(err))
       }
+      // A waiting job goes on in the post's thread; in a DM people answer in its main log, where the job already is.
+      if (posted && prompt.conversation?.kind === 'channel') await this.deps.waits.rehome(run.id, posted.id)
       const where = posted ? { threadRootId: posted.id } : {}
       await this.finish(run, { status: 'done', costUsd, ...where })
       await this.afterWork({ ...run, ...where }, view, null)
@@ -699,6 +810,7 @@ export class CoworkerTurns {
     } finally {
       clearInterval(beat)
       if (sessionId) this.deps.prompts.delete(sessionId)
+      await this.settleWaits(run)
     }
   }
 

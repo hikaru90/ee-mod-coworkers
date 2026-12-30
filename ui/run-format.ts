@@ -30,6 +30,8 @@ export type RunItem = {
   threadUrl: string | null
   taskUrl: string | null
   hidden: boolean
+  /** The job went on by itself after waiting. */
+  resumed?: boolean
   triggeredAt: string
   endedAt: string | null
 }
@@ -63,6 +65,7 @@ const STOP: Record<RunStopReason, () => string> = {
 }
 
 export const triggerLabel = (t: RunTrigger) => TRIGGER[t]()
+export const startedBy = (r: Pick<RunItem, 'triggerKind' | 'resumed'>) => (r.resumed ? m.coworkers_run_trigger_resumed() : triggerLabel(r.triggerKind))
 
 /** "Done", or "Stopped: daily cap reached". */
 export const statusLabel = (r: Pick<RunItem, 'status' | 'stopReason'>) =>

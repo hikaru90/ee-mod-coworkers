@@ -13,13 +13,14 @@
 // to a co-worker queues its turn), `coworkers.presence` (Messages) and `coworkers.notices` (Needs you on
 // the dashboard and in the bell). It reads Messages through `messages.chat` / `messages.live` and runs its
 // turns in the core's agent runtime (`agentRuntimeOf(ctx)`, which waits for boot to provide it).
-// start() starts the turns (the messages listener, resume and sweep) and provides the rhythms' tick;
+// start() starts the turns (the messages listener, resume and sweep) and provides the tick (rhythms and waiting jobs);
 // stop() takes both back.
 import { agentRuntimeOf, backgroundOf, defineOfficialModule, type OfficialModuleContext } from 'eigen-sdk/official'
 import type { CoworkerTurnsHandle } from './server/live-turns'
 import { bindCoworkersContext } from './context'
 import { coworkersManifest } from './manifest'
 import { coworkersDirectory, coworkersNotices, coworkersPresence, coworkersTasks } from './server/ports'
+import { coworkerKernelEvents } from './server/kernel-events'
 import { createCoworkersTools } from './tools'
 
 /** globalThis: this process's co-worker turns (task-work.ts reads them; only one set may listen across re-loads). */
@@ -56,6 +57,17 @@ async function tickRhythms(): Promise<void> {
   }
 }
 
+/** The waiting jobs' dates, limits and missed events, on the same tick (server/waits.ts); its own failure. */
+async function tickJobs(): Promise<void> {
+  try {
+    const [{ liveWaitTickDeps }, { tickWaits }] = await Promise.all([import('./server/wait-live'), import('./server/waits')])
+    const queued = await tickWaits(await liveWaitTickDeps())
+    if (queued.length > 0) console.info('[coworkers] waiting jobs continued', { runs: queued.map((r) => r.id) })
+  } catch (err) {
+    console.error('[coworkers] waiting jobs tick failed', { message: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 export default defineOfficialModule({
   manifest: coworkersManifest,
   tools: (ctx: OfficialModuleContext) => {
@@ -70,13 +82,17 @@ export default defineOfficialModule({
   }),
   start: (ctx: OfficialModuleContext) => {
     stopped = false
-    unprovideTick = backgroundOf(ctx).provideTick(tickRhythms)
+    unprovideTick = backgroundOf(ctx).provideTick(async () => {
+      await tickRhythms()
+      await tickJobs()
+    })
     // The turns start in the background (they wait for Messages and the agent runtime); a failure is
     // logged loud and the rest of the app keeps running, as when boot started them.
     void startTurns(ctx).catch((err: unknown) => {
       console.error('[coworkers] could not start the AI co-workers:', err)
     })
   },
+  events: coworkerKernelEvents,
   lifecycle: {
     // A member left: their "Needs you" notices go and runs they asked for forget the requester (what
     // the cascade from "user" did; the contract release drops those FKs). A failure throws and blocks

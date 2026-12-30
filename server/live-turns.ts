@@ -1,4 +1,5 @@
 import type { CoworkerRunStore } from './run-store'
+import type { CoworkerWaitStore } from './waits'
 import type { CoworkerView } from './service'
 import { randomUUID } from 'node:crypto'
 import { coworkerPrincipal, type ModuleAgentRuntime, type ModuleAgentRuntimeService, type ModuleAiSource, type OfficialModuleContext } from 'eigen-sdk/official'
@@ -42,6 +43,7 @@ export type ComposeCoworkerTurnsInput = {
   /** Where the company's calls go: on eigenInference a co-worker runs on the pool's chat pick. */
   aiSource: () => Promise<ModuleAiSource>
   runs: CoworkerRunStore
+  waits: CoworkerWaitStore
   company: (coworkerId: string) => Promise<CompanyContext>
   turnCost: CoworkerTurnsDeps['turnCost']
   inTrace: CoworkerTurnsDeps['inTrace']
@@ -67,6 +69,7 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
   const turns = new CoworkerTurns({
     aiSource: input.aiSource,
     runs: input.runs,
+    waits: input.waits,
     messages: input.messages,
     coworkers: input.coworkers,
     company: input.company,
@@ -77,7 +80,16 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
       reload: async () => {
         await input.runtime.loadAgents(source)
       },
-      dispatch: (agentId, sessionId, text, options) => input.runtime.dispatchAsAgent(agentId, sessionId, text, undefined, options),
+      dispatch: (agentId, sessionId, text, { onApproval, ...options }) => {
+        // The runtime tells its sinks which approval a call waits for (engine.ts SurfaceEvent). The SDK
+        // types this parameter as undefined; the core hands the runtime through as it is.
+        const sinks = {
+          surfaceEvent: (e: { type: string; tool?: string; approvalId?: string }) => {
+            if (e.type === 'approval.required') onApproval({ approvalId: e.approvalId!, tool: e.tool! })
+          },
+        }
+        return input.runtime.dispatchAsAgent(agentId, sessionId, text, sinks as unknown as undefined, options)
+      },
     },
     post: async (coworkerId, p) => {
       const out = (await input.registry.execute(
@@ -203,7 +215,7 @@ export async function startCoworkerTurns(input: {
 }): Promise<CoworkerTurnsHandle> {
   // Messages is an official module loaded at boot: its ports exist once the official modules are in.
   await input.agent.modulesReady()
-  const [{ liveCoworkerMessages, LiveMessagesFrames }, coworkers, { liveCoworkerRunStore }, { liveCompanyContext }, { liveRhythmStore }, { liveReadTask }, events] =
+  const [{ liveCoworkerMessages, LiveMessagesFrames }, coworkers, { liveCoworkerRunStore }, { liveCompanyContext }, { liveRhythmStore }, { liveReadTask }, { liveCoworkerWaitStore }, events] =
     await Promise.all([
       import('./messages-port'),
       import('./index'),
@@ -211,6 +223,7 @@ export async function startCoworkerTurns(input: {
       import('./company-context'),
       import('./db-rhythm-store'),
       import('./task-work'),
+      import('./db-wait-store'),
       liveEventDeps(input.agent),
     ])
   const frames = await LiveMessagesFrames.start()
@@ -222,6 +235,7 @@ export async function startCoworkerTurns(input: {
     coworkers: { get: coworkers.getCoworker, orgChart: coworkers.orgChart, listEnabled: coworkers.listEnabledCoworkers },
     aiSource: () => input.agent.aiSource(),
     runs: liveCoworkerRunStore,
+    waits: liveCoworkerWaitStore,
     company: liveCompanyContext,
     turnCost: (coworkerId, runId) => liveTurnCost(input.agent, coworkerId, runId),
     inTrace: (groupId, fn) => input.agent.inTrace(groupId, fn),

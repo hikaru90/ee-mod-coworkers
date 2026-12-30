@@ -218,3 +218,41 @@ export const coworkerEventObservation = pgTable(
     ),
   ],
 )
+
+export const COWORKER_WAIT_KINDS = ['approval', 'reply', 'mail_answer', 'date'] as const
+/** open: waiting · fired: it came, the next turn is not queued yet · woken: the turn is queued (wake_run_id) · stopped. */
+export const COWORKER_WAIT_STATUSES = ['open', 'fired', 'woken', 'stopped'] as const
+export const COWORKER_WAIT_OUTCOMES = ['approved', 'denied', 'reply', 'mail', 'date', 'nothing_came', 'limit_days', 'limit_wakes'] as const
+
+/**
+ * What a co-worker's job waits for (migrations/0001_coworker_wait.sql; server/waits.ts). Ids only:
+ * never a mail's or a message's content; `note` is what the co-worker wrote to itself.
+ */
+export const coworkerWait = pgTable('coworker_wait', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  jobId: text('job_id').notNull(),
+  coworkerUserId: text('coworker_user_id').notNull(),
+  /** The run that made the wait: the next turn is queued only once it has ended. */
+  runId: uuid('run_id').notNull(),
+  /** The durable conversation the job continues in. */
+  sessionId: text('session_id').notNull(),
+  /** The kind of the turn that continues it: in its thread (mention, dm) or on its task (assignment). */
+  triggerKind: text('trigger_kind', { enum: ['mention', 'dm', 'assignment'] }).notNull(),
+  conversationId: uuid('conversation_id'),
+  threadRootId: uuid('thread_root_id'),
+  taskId: uuid('task_id'),
+  requestedByUserId: text('requested_by_user_id'),
+  kind: text('kind', { enum: COWORKER_WAIT_KINDS }).notNull(),
+  approvalId: text('approval_id'),
+  tool: text('tool'),
+  mailThreadId: text('mail_thread_id'),
+  note: text('note'),
+  until: timestamp('until', { withTimezone: true }).notNull(),
+  /** `until` is the 30-day limit, not a time the co-worker chose. */
+  untilIsLimit: boolean('until_is_limit').notNull(),
+  status: text('status', { enum: COWORKER_WAIT_STATUSES }).default('open').notNull(),
+  outcome: text('outcome', { enum: COWORKER_WAIT_OUTCOMES }),
+  wakeRunId: uuid('wake_run_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+})

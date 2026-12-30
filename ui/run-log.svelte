@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Heading } from 'eigen-sdk/official/ui'
   import { m } from '../m'
-  import { costLabel, statusLabel, triggerLabel, type RunItem } from './run-format'
+  import { costLabel, startedBy, statusLabel, type RunItem } from './run-format'
 
   /**
    * A co-worker's run log on its profile (plan/phase-ai-coworkers.md C6), from
@@ -24,7 +24,7 @@
       {#each runs as r (r.id)}
         <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2" data-testid="run" data-status={r.status} data-trigger={r.triggerKind}>
           <span class="min-w-0">
-            <span class="font-medium">{triggerLabel(r.triggerKind)}</span>
+            <span class="font-medium">{startedBy(r)}</span>
             <span class="text-muted-foreground"> · <span data-testid="run-status">{statusLabel(r)}</span></span>
           </span>
           <span class="flex flex-wrap items-baseline gap-x-3 text-muted-foreground">

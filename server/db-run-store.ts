@@ -1,5 +1,5 @@
 import type { CoworkerRunPatch, CoworkerRunRow, CoworkerRunStore, NewCoworkerRun, ThreadRuns } from './run-store'
-import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm'
 import { coworkersDb, type CoworkersDb } from './db'
 import { coworkerRun, coworkerRunNotice } from '../schema'
 
@@ -179,6 +179,24 @@ export function dbCoworkerRunStore(db: () => Promise<CoworkersDb>): CoworkerRunS
       const rows = await (await db()).select().from(coworkerRun).where(inArray(coworkerRun.status, ['queued', 'running']))
       return rows.map(rowOfRun)
     },
+
+    async previousTurn(run) {
+      const [row] = await (await db())
+        .select()
+        .from(coworkerRun)
+        .where(
+          and(
+            eq(coworkerRun.coworkerUserId, run.coworkerUserId),
+            ne(coworkerRun.id, run.id),
+            isNotNull(coworkerRun.startedAt),
+            run.taskId ? eq(coworkerRun.taskId, run.taskId) : threadIs(run.conversationId!, run.threadRootId),
+          ),
+        )
+        .orderBy(desc(coworkerRun.startedAt))
+        .limit(1)
+      return row ? rowOfRun(row) : null
+    },
+
     async runningChains(coworkerUserId: string) {
       const rows = await (await db())
         .select({ chain: coworkerRun.delegationChain })

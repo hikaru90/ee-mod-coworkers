@@ -3,6 +3,7 @@ import { pageHost, readerLocale } from 'eigen-sdk/official'
 import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
 import type { EventSubscriptionsView } from '../../published/ports'
 import { field, personRun, runAction, type PersonRunner } from '../../server/page-actions'
+import type { JobItem } from '../../ui/open-jobs.svelte'
 import type { PickupCounts, PickupItem } from '../../ui/pickup-format'
 import type { RunItem } from '../../ui/run-format'
 
@@ -11,6 +12,8 @@ import type { RunItem } from '../../ui/run-format'
  * (Settings → Org chart → a seat; the core places it for a co-worker's seat, `params.id` is the seat).
  *
  * C6: its run log (coworkers.runs), for every member.
+ * Its open jobs (coworkers.jobs_list), for every member; owner and admins stop one (?/jobStop →
+ * coworkers.job_stop).
  * C7, for owner and admins: "Would pick up" — whether it notices new messages in its channels
  * (coworkers.event_subscriptions_get, ?/eventSubscriptions → coworkers.event_subscriptions_set),
  * its recent shadow decisions of kind coworkers.event_mine (decisions.log), the agreement line
@@ -40,7 +43,7 @@ export type WouldPickUp = {
   items: PickupItem[]
 }
 
-export type SeatRunsData = { coworkerId: string; runs: RunItem[]; wouldPickUp: WouldPickUp | null }
+export type SeatRunsData = { coworkerId: string; runs: RunItem[]; jobs: JobItem[]; mayStop: boolean; wouldPickUp: WouldPickUp | null }
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
 const choice = (v: string | null): 'yes' | 'no' | null => (v === 'yes' || v === 'no' ? v : null)
@@ -92,11 +95,27 @@ export const load: PageServerLoad = async ({ locals, params }) => {
   if (!coworkerId) throw new Error('coworkers.seat-runs: the host page names no seat (params.id); place it on a seat profile')
   const role = await _seatRunsDeps.role(user.id)
   const runs = (await _seatRunsDeps.run<{ runs: RunItem[] }>(user, 'coworkers.runs', { user_id: coworkerId, limit: RUN_LIMIT })).runs
-  const wouldPickUp = role === 'owner' || role === 'admin' ? await loadWouldPickUp(_seatRunsDeps.run, user, coworkerId) : null
-  return { coworkerId, runs, wouldPickUp } satisfies SeatRunsData
+  const { jobs } = await _seatRunsDeps.run<{ jobs: JobItem[] }>(user, 'coworkers.jobs_list', { user_id: coworkerId })
+  const mayStop = role === 'owner' || role === 'admin'
+  const wouldPickUp = mayStop ? await loadWouldPickUp(_seatRunsDeps.run, user, coworkerId) : null
+  return { coworkerId, runs, jobs, mayStop, wouldPickUp } satisfies SeatRunsData
 }
 
 export const actions: Actions = {
+  /** Stop on an open job: coworkers.job_stop. */
+  jobStop: async ({ locals, request }) => {
+    const user = locals.user
+    if (!user) throw redirect(302, '/login')
+    const form = await request.formData()
+    const userId = field(form, 'user_id')
+    const input = { job_id: field(form, 'job_id') }
+    return runAction(
+      'jobStop',
+      { attempted: "Stopping an AI co-worker's job", tool: 'coworkers.job_stop', input, userId, log: 'settings/org/[id]', locale: await readerLocale({ request, locals }) },
+      () => _seatRunsDeps.run(user, 'coworkers.job_stop', input),
+    )
+  },
+
   /** "Notice new messages in its channels" (C7): coworkers.event_subscriptions_set with the checked kinds. */
   eventSubscriptions: async ({ locals, request }) => {
     const user = locals.user

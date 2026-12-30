@@ -160,6 +160,25 @@ describe('assembleCoworkerPrompt', () => {
     expect(followUp).toContain('Ann Owner (@ann, person) commented on the task:\nAdd the price.')
   })
 
+  it('a turn that continues a waiting job: its note, what happened, re-read first; and an interrupted turn before it', () => {
+    const over = {
+      trigger: { kind: 'mention' as const, from: ann, body: '', continuing: true },
+      woken: [{ kind: 'date' as const, outcome: 'date' as const, tool: null, note: 'Ask GTM for the price.', since: '2026-12-30T09:00:00.000Z' }],
+      interrupted: true,
+    }
+    const p = assembleCoworkerPrompt(input(over))
+    expect(p).toContain('You are going on with a job you had set aside.')
+    expect(p).toContain('Your note to yourself: Ask GTM for the price.\nWhat happened: The time you chose has come.')
+    expect(p).toContain('read the facts again before you act')
+    expect(p).toContain('its result is unclear')
+    expect(coworkerTurnInput(over.trigger, over.woken)).toContain('not a message from a person')
+    const plain = assembleCoworkerPrompt(input())
+    expect(plain).not.toContain('# What you were waiting for')
+    expect(plain).not.toContain('# Your last turn here was cut off')
+    expect(plain).toContain('call coworkers.wait')
+    expect(plain).toContain('Never say something is done, sent or changed unless you have checked that it is.')
+  })
+
   it('fails loud on an input that does not fit its trigger', () => {
     expect(() => assembleCoworkerPrompt(input({ trigger: { kind: 'assignment', from: ann, body: 'x' }, turnsLeft: null }))).toThrow('needs its task')
     expect(() => assembleCoworkerPrompt(input({ conversation: null, trigger: { kind: 'rhythm', from: ann, body: 'x' } }))).toThrow('needs its conversation')

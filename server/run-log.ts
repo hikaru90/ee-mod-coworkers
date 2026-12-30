@@ -1,4 +1,4 @@
-import type { CoworkerRunRow } from './run-store'
+import { isWakeRun, type CoworkerRunRow } from './run-store'
 import { actsAsMember } from 'eigen-sdk/official'
 import type { ToolPrincipal } from 'eigen-sdk/official'
 import type { CoworkerRunEntry } from '../published/ports'
@@ -22,7 +22,10 @@ export type { CoworkerRunEntry } from '../published/ports'
 /** Where the assigner finds a task (Memory › Tasks, its row). */
 export const taskUrlOf = (taskId: string) => `/m/memory/tasks#assigned-${encodeURIComponent(taskId)}`
 
-export function runEntry(row: CoworkerRunRow, visible: ReadonlySet<string>, readerId: string): CoworkerRunEntry {
+export const threadUrlOf = (conversationId: string, threadRootId: string | null) =>
+  `/messages?c=${encodeURIComponent(conversationId)}${threadRootId ? `&t=${encodeURIComponent(threadRootId)}` : ''}`
+
+export function runEntry(row: CoworkerRunRow, visible: ReadonlySet<string>, readerId: string): CoworkerRunEntry & { resumed: boolean } {
   const shown = row.conversationId !== null && visible.has(row.conversationId)
   const taskShown = row.taskId !== null && row.requestedByUserId === readerId
   const hidden = (row.conversationId !== null && !shown) || (row.taskId !== null && !taskShown)
@@ -37,12 +40,13 @@ export function runEntry(row: CoworkerRunRow, visible: ReadonlySet<string>, read
     threadRootId: shown ? row.threadRootId : null,
     triggerMessageId: shown ? row.triggerMessageId : null,
     threadUrl: shown
-      ? `/messages?c=${encodeURIComponent(row.conversationId!)}${row.threadRootId ? `&t=${encodeURIComponent(row.threadRootId)}` : ''}`
+      ? threadUrlOf(row.conversationId!, row.threadRootId)
       : null,
     taskId: taskShown ? row.taskId : null,
     taskUrl: taskShown ? taskUrlOf(row.taskId!) : null,
     rhythmId: row.rhythmId,
     hidden,
+    resumed: isWakeRun(row),
     triggeredAt: row.triggeredAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
     endedAt: row.endedAt?.toISOString() ?? null,

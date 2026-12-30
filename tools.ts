@@ -1,4 +1,5 @@
 import type { EventSubscriptionDeps } from './server/event-subscriptions'
+import type { JobDeps } from './server/jobs'
 import type { NoticeDeps } from './server/notices'
 import type { RhythmDeps, RhythmView } from './server/rhythms'
 import type { PrivacyReader } from './server/privacy'
@@ -30,6 +31,7 @@ import {
 } from './published/ports'
 import { COWORKERS_CREATE_TOOL, COWORKERS_MODULE_ID, COWORKERS_REMOVE_TOOL } from './manifest'
 import { notifyCoworkersChanged } from './server/changes'
+import { COWORKER_WAIT_KINDS } from './schema'
 import { COWORKER_TEMPLATE_IDS, COWORKER_TEMPLATES } from './server/templates'
 
 /**
@@ -58,6 +60,9 @@ import { COWORKER_TEMPLATE_IDS, COWORKER_TEMPLATES } from './server/templates'
  * C7, event reactions: coworkers.event_subscriptions_get/set — which company events (a closed
  * set of kinds) a co-worker notices without being @mentioned, and what became of the events
  * it heard (counted by outcome, skipped ones included). Members read; owner and admins set.
+ * Jobs that wait: a co-worker calls coworkers.wait in its turn and gets another one, in the same
+ * conversation, when what it waits for comes. coworkers.jobs_list shows a co-worker's waiting jobs
+ * under the visibility of coworkers.runs; coworkers.job_stop ends one (owner and admins).
  * Whether an event is the co-worker's is a Clef decision (decisions.log, kind
  * coworkers.event_mine), in shadow: logged, not acted on.
  */
@@ -73,6 +78,7 @@ export type CoworkersToolDeps = {
   rhythms?: () => Promise<RhythmDeps>
   notices?: () => Promise<NoticeDeps>
   events?: () => Promise<EventSubscriptionDeps>
+  jobs?: () => Promise<JobDeps>
   /** Where the company's calls go (eigenInference or its own key): it decides whether a co-worker's model shows and may be picked. */
   aiSource?: () => Promise<SlotSource>
   /** Where coworkers.avatar_upload stores a picture (default: the avatar blob store). */
@@ -234,6 +240,8 @@ const runEntrySchema = z.object({
   taskUrl: z.string().nullable(),
   rhythmId: z.string().nullable(),
   hidden: z.boolean(),
+  /** The co-worker went on with a job by itself: what it waited for had come. */
+  resumed: z.boolean(),
   triggeredAt: z.string(),
   startedAt: z.string().nullable(),
   endedAt: z.string().nullable(),
@@ -322,6 +330,37 @@ export const eventSubscriptionsSchema = z.object({
   lastDay: outcomeCounts,
 })
 
+const waitInput = z
+  .object({
+    for: z.enum(['reply', 'mail_answer', 'date']).describe('reply = the next message here (or comment on the task) by someone else; mail_answer = a new mail in a mail thread; date = until.'),
+    note: z.string().min(1).max(2000).describe('A note to yourself for when you go on: what you are doing, what is done, what comes next.'),
+    until: z.string().datetime({ offset: true }).optional().describe('ISO time, at most 30 days ahead. Required for date. For the others: go on then even when nothing came (default: 30 days, then the job ends and is reported).'),
+    message_id: z.string().uuid().optional().describe('For mail_answer: the newest mail of that thread (email.mail_list, email.mail_read).'),
+  })
+  .strict()
+const jobStopInput = z.object({ job_id: z.string().regex(/^[0-9a-f]{32}$/).describe('From coworkers.jobs_list.') }).strict()
+const jobSchema = z.object({
+  jobId: z.string(),
+  threadUrl: z.string().nullable(),
+  taskUrl: z.string().nullable(),
+  hidden: z.boolean(),
+  waits: z.array(
+    z.object({
+      kind: z.enum(COWORKER_WAIT_KINDS),
+      /** The tool an approval was asked for; null when hidden. */
+      tool: z.string().nullable(),
+      /** The co-worker's note to itself; null when hidden, or for an approval. */
+      note: z.string().nullable(),
+      since: z.string(),
+      until: z.string(),
+    }),
+  ),
+})
+
+async function liveJobs(): Promise<JobDeps> {
+  return (await import('./server/jobs')).liveJobDeps()
+}
+
 const rhythmLine = (r: Pick<RhythmView, 'weekdays' | 'time' | 'timeZone'>) => `${r.weekdays.join(' ')} ${r.time} ${r.timeZone}`
 
 async function liveRuns(): Promise<CoworkerRunStore> {
@@ -363,6 +402,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
   const rhythms = opts.rhythms ?? liveRhythms
   const notices = opts.notices ?? liveNotices
   const events = opts.events ?? liveEvents
+  const jobs = opts.jobs ?? liveJobs
   const aiSource = opts.aiSource ?? liveAiSource
   const privacy = opts.privacy ?? livePrivacyReader
   const privacyRules = () => import('./server/privacy')
@@ -376,6 +416,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
   const service = () => import('./server/service')
   const rhythmService = () => import('./server/rhythms')
   const noticeService = () => import('./server/notices')
+  const jobService = () => import('./server/jobs')
   const tools: ToolDescriptor[] = [
     {
       name: 'coworkers.templates',
@@ -575,6 +616,57 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
         const { runEntry } = await import('./server/run-log')
         return { runs: rows.map((r) => runEntry(r, visible, ctx.principal.id)) }
       },
+    },
+    {
+      name: 'coworkers.wait',
+      module: COWORKERS_MODULE_ID,
+      summary:
+        'For AI co-workers, during their own turn: set the job aside until something comes, and get another turn in this same conversation then, with your note. for: reply (the next message here or comment on the task by someone else), mail_answer (a new mail in the thread of message_id, in a shared mailbox you read) or date (until). until: at most 30 days ahead. A call that needs approval waits by itself.',
+      auditClass: 'mutate',
+      activity: (input: z.infer<typeof waitInput>) =>
+        input.for === 'date' ? 'Set a job aside until a date' : input.for === 'reply' ? 'Set a job aside until someone replies' : 'Set a job aside until a mail is answered',
+      inputSchema: waitInput,
+      outputSchema: z.object({ jobId: z.string(), waitingFor: z.enum(COWORKER_WAIT_KINDS), until: z.string() }),
+      permission: { roles: READ_ROLES },
+      handler: async (ctx, input) => {
+        const i = waitInput.parse(input)
+        return (await jobService()).waitForJob(await jobs(), ctx, {
+          kind: i.for,
+          note: i.note,
+          ...(i.until ? { until: new Date(i.until) } : {}),
+          ...(i.message_id ? { messageId: i.message_id } : {}),
+        })
+      },
+    },
+    {
+      name: 'coworkers.jobs_list',
+      module: COWORKERS_MODULE_ID,
+      summary:
+        "An AI co-worker's open jobs: what each waits for (approval | reply | mail_answer | date), since when, until when, its note to itself, and the thread or task. Where a job is, its note and its tool are hidden for a conversation or task you may not see. Stop one with coworkers.job_stop.",
+      auditClass: 'read',
+      inputSchema: byIdInput,
+      outputSchema: z.object({ jobs: z.array(jobSchema) }),
+      permission: { roles: READ_ROLES },
+      handler: async (ctx, input) => {
+        const id = byIdInput.parse(input).user_id
+        await (await service()).getCoworker((await deps()).store, id)
+        const rows = await (await jobs()).waits.listLive(id)
+        const visible = await runLocations(ctx.principal, rows.flatMap((w) => (w.conversationId ? [w.conversationId] : [])))
+        return { jobs: (await jobService()).jobEntries(rows, visible, ctx.principal.id) }
+      },
+    },
+    {
+      name: 'coworkers.job_stop',
+      module: COWORKERS_MODULE_ID,
+      summary:
+        "Stop an AI co-worker's waiting job (job_id from coworkers.jobs_list): it waits for nothing any more and does not go on by itself, and the approvals it still asked for are turned down (approvalsLeftOpen: those that could not be). A turn that is running finishes. Owner and admins.",
+      auditClass: 'mutate',
+      approvalRisk: 'internal',
+      activity: () => "Stopped an AI co-worker's waiting job",
+      inputSchema: jobStopInput,
+      outputSchema: z.object({ jobId: z.string(), stopped: z.literal(true), approvalsLeftOpen: z.array(z.string()) }),
+      permission: { roles: ADMIN_ROLES },
+      handler: async (ctx, input) => (await jobService()).stopJob(await jobs(), await actor(ctx), ctx, jobStopInput.parse(input).job_id),
     },
     {
       name: 'coworkers.rhythm_list',

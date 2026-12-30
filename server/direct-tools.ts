@@ -3,7 +3,7 @@
  * tools its model is handed directly, with their schemas, every turn. Every other tool within its
  * own roles stays reachable through the runtime's `ee` meta tool (discovery + `tool run`, same
  * permission / approval / audit path, run as the co-worker itself). What belongs here: what its
- * prompts tell it to use (tasks.complete, messages.read / messages.thread for older messages) and
+ * prompts tell it to use (tasks.complete, coworkers.wait, messages.read / messages.thread for older messages) and
  * a few everyday reads and writes of a colleague. Not messages.post or tasks.comment: the turn
  * posts its answer for it (prompt.ts). Keep it small — agents.spec.ts guards its size and
  * src/lib/server/boot.wiring.spec.ts that every name is registered.
@@ -15,6 +15,8 @@ export const COWORKER_DIRECT_TOOLS: readonly string[] = [
   'messages.list_channels',
   'messages.read',
   'messages.thread',
+  // A job that waits for a reply, a mail or a date continues by itself.
+  'coworkers.wait',
   // Who is who.
   'org.chart',
   'contacts.list',

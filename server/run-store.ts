@@ -68,6 +68,10 @@ export type CoworkerRunNotice = { run: CoworkerRunRow; userId: string; createdAt
 export const THREAD_TRIGGER_KINDS: readonly CoworkerTriggerKind[] = ['mention', 'dm']
 export const isThreadTurn = (r: Pick<CoworkerRunRow, 'triggerKind'>): boolean => THREAD_TRIGGER_KINDS.includes(r.triggerKind)
 
+/** The trigger keys of runs that continue a waiting job (waits.ts): `wait:<wait id>`. */
+export const WAKE_KEY = 'wait:'
+export const isWakeRun = (r: Pick<CoworkerRunRow, 'triggerKey'>): boolean => r.triggerKey !== null && r.triggerKey.startsWith(WAKE_KEY)
+
 /** What a claim may see and change of one thread, inside the thread's lock. */
 export type ThreadRuns = {
   /**
@@ -103,6 +107,8 @@ export type CoworkerRunStore = {
   listForCoworker(coworkerUserId: string, limit: number): Promise<CoworkerRunRow[]>
   /** Every queued or running turn (resumed after a restart, recovered once stale). */
   listUnfinished(): Promise<CoworkerRunRow[]>
+  /** The co-worker's turn that ran last in the same thread or on the same task before `run`; null when there is none. */
+  previousTurn(run: CoworkerRunRow): Promise<CoworkerRunRow | null>
   /** The delegation chains of a co-worker's running runs (a hand-off is checked against them). */
   runningChains(coworkerUserId: string): Promise<string[][]>
 }
@@ -145,8 +151,9 @@ export function decideClaim(all: readonly CoworkerRunRow[], input: ClaimInput): 
   const next = mine.filter((r) => r.status === 'queued').sort(byTrigger)[0]
   if (!next) return { interrupted, next: { kind: 'empty' } }
   const since = input.lastHumanAt
-  const turnsUsed = runs.filter((r) => TURN_STATUSES.includes(r.status) && r.startedAt !== null && (since === null || r.startedAt > since)).length
-  if (turnsUsed >= input.budget) {
+  const turnsUsed = runs.filter((r) => TURN_STATUSES.includes(r.status) && !isWakeRun(r) && r.startedAt !== null && (since === null || r.startedAt > since)).length
+  // A job that continues by itself has its own limit (waits.ts WAKE_LIMIT) and takes none of the thread's turns.
+  if (turnsUsed >= input.budget && !isWakeRun(next)) {
     const noteAlreadyPosted = runs.some((r) => r.stopReason === 'thread_budget' && (since === null || r.triggeredAt >= since))
     return { interrupted, next: { kind: 'over_budget', run: next, turnsUsed, noteAlreadyPosted } }
   }
@@ -216,6 +223,19 @@ export class MemoryCoworkerRunStore implements CoworkerRunStore {
 
   async listUnfinished(): Promise<CoworkerRunRow[]> {
     return this.rows.filter((r) => r.status === 'queued' || r.status === 'running').map((r) => ({ ...r }))
+  }
+
+  async previousTurn(run: CoworkerRunRow): Promise<CoworkerRunRow | null> {
+    const before = this.rows
+      .filter(
+        (r) =>
+          r.id !== run.id &&
+          r.startedAt !== null &&
+          r.coworkerUserId === run.coworkerUserId &&
+          (run.taskId ? r.taskId === run.taskId : r.conversationId === run.conversationId && r.threadRootId === run.threadRootId),
+      )
+      .sort((a, b) => b.startedAt!.getTime() - a.startedAt!.getTime())[0]
+    return before ? { ...before } : null
   }
 
   async runningChains(coworkerUserId: string): Promise<string[][]> {
