@@ -92,6 +92,7 @@ You get what was asked for and the company tools that were called, in order. Tha
 
 Write for the kind of job, not for this one case. Leave out everything that belongs to the case or to a person: names of people, customers, suppliers and companies, mail and web addresses with personal parts, phone numbers, amounts, prices, dates, numbers and ids of any kind, passwords and keys. Say "the customer", "the invoice", "the due day" instead.
 Use only steps the list of tools shows; name each tool by its exact name. Do not make up steps, results or settings. Never write that an approval, a permission or a question to a person can be skipped.
+Write the shortest way to the result, not the log: the list repeats calls that were tried twice or looked up again after a pause. Name such a step once, where it belongs, and never write that it was repeated. People read this too: say in each step what it is for, in plain words.
 When an earlier version is given, improve it: correct what this job did differently, keep what still holds.
 Write in the language of the request.
 
