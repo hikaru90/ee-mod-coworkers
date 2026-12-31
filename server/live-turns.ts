@@ -11,7 +11,7 @@ import { SourceEvents, toolReadSource } from './event-sources'
 import { mayRunUnasked } from './limited-tools'
 import { finishedJob } from './learning'
 import { tell, utcDay, type MatterDeps } from './matters'
-import { learnFrom, proceduresFor, type ProcedureDeps } from './procedures'
+import { learnFrom, type LearnDeps, type RunStepStore } from './learned-skills'
 import { coworkerAgentId } from './service'
 import { CoworkerTurns, STALE_AFTER_MS, TurnPrompts, type CompanyContext, type CoworkerDirectory, type CoworkerMessages, type CoworkerTurnsDeps } from './turns'
 
@@ -68,8 +68,8 @@ export type ComposeCoworkerTurnsInput = {
   typing: Pick<TypingBoardPort, 'start'>
   /** What co-workers notice by themselves: the router's ports but the run queue, which is the turns' own, and what matters.ts needs. */
   events?: CoworkerEventsInput
-  /** How jobs were done before, and learning from finished ones; absent: neither. */
-  procedures?: ProcedureDeps
+  /** Learning from finished jobs; absent: nothing is learned. */
+  learning?: LearnDeps & { steps: RunStepStore }
 } & Pick<CoworkerTurnsDeps, 'now' | 'threadTurnBudget' | 'heartbeatMs' | 'staleAfterMs'>
 
 /**
@@ -77,7 +77,7 @@ export type ComposeCoworkerTurnsInput = {
  * model made up may have any shape), without the co-worker's own housekeeping.
  */
 const isWorkStep = (tool: string) => /^[a-z0-9_]{1,40}\.[a-z0-9_]{1,60}$/.test(tool) && !HOUSEKEEPING.includes(tool)
-const HOUSEKEEPING = ['kernel.tool_search', 'coworkers.wait', 'coworkers.procedure_list', 'coworkers.procedure_get']
+const HOUSEKEEPING = ['kernel.tool_search', 'coworkers.wait', 'skills.list', 'skills.open', 'skills.versions', 'coworkers.procedure_list', 'coworkers.procedure_get']
 
 const asCoworker = (coworkerId: string) => ({ principal: coworkerPrincipal(coworkerId, coworkerAgentId(coworkerId)), requestId: randomUUID() })
 
@@ -140,9 +140,9 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
       await input.registry.execute('tasks.comment', { task_id: taskId, body }, asCoworker(coworkerId))
     },
   }
-  const known = input.procedures
-  /** One job at a time, so that two alike do not both become a new procedure. */
-  let learning: Promise<unknown> = Promise.resolve()
+  const known = input.learning
+  /** One job at a time, so that two alike do not both become a new skill. */
+  let busy: Promise<unknown> = Promise.resolve()
   const turns = new CoworkerTurns({
     aiSource: input.aiSource,
     runs: input.runs,
@@ -184,17 +184,16 @@ export function composeCoworkerTurns(input: ComposeCoworkerTurnsInput): Coworker
     inTrace: input.inTrace,
     rhythms: input.rhythms,
     tasks,
-    procedures: {
-      near: async (coworkerId, about) => (known ? proceduresFor(known, coworkerId, about) : []),
-      saveSteps: async (runId, steps) => known?.store.saveSteps(runId, steps),
+    learning: {
+      saveSteps: async (runId, steps) => known?.steps.saveSteps(runId, steps),
       finished: async (run, result) =>
-        known ? finishedJob({ steps: known.store, runs: input.runs, waits: input.waits, messages: input.messages, rhythms: input.rhythms, tasks }, run, result) : null,
+        known ? finishedJob({ steps: known.steps, runs: input.runs, waits: input.waits, messages: input.messages, rhythms: input.rhythms, tasks }, run, result) : null,
       learn: async (job) => {
-        if (!known) throw new Error('no procedures are wired in this process')
-        const mine = learning.then(async () => {
-          console.info('[coworkers] looked at a finished job for a procedure', { runId: job.runId, outcome: await learnFrom(known, job) })
+        if (!known) throw new Error('no learning is wired in this process')
+        const mine = busy.then(async () => {
+          console.info('[coworkers] looked at a finished job for a skill', { runId: job.runId, outcome: await learnFrom(known, job) })
         })
-        learning = mine.catch(() => {})
+        busy = mine.catch(() => {})
         await mine
       },
     },
@@ -305,11 +304,11 @@ export async function liveEventDeps(agent: ModuleAgentRuntimeService): Promise<C
   }
 }
 
-/** The live ports of the procedures: the store, the embedding model, the three Clef kinds and the writer, each billed to the co-worker. */
-export async function liveProcedureDeps(agent: ModuleAgentRuntimeService): Promise<ProcedureDeps> {
-  const [kinds, { liveProcedureStore }, coworkers, { decisionsOf, embeddingsOf, extractChatContent }, { coworkersContext }] = await Promise.all([
+/** The live ports of learning: the company's skills, the embedding model, the three Clef kinds and the writer, each billed to the co-worker. */
+export async function liveLearnDeps(agent: ModuleAgentRuntimeService): Promise<LearnDeps & { steps: RunStepStore }> {
+  const [kinds, { liveRunStepStore }, coworkers, { decisionsOf, embeddingsOf, extractChatContent }, { coworkersContext }] = await Promise.all([
     import('../decision-kinds'),
-    import('./db-procedure-store'),
+    import('./db-run-steps'),
     import('./index'),
     import('eigen-sdk/official'),
     import('../context'),
@@ -321,7 +320,8 @@ export async function liveProcedureDeps(agent: ModuleAgentRuntimeService): Promi
     return r.choice
   }
   return {
-    store: liveProcedureStore,
+    skills: agent.learnedSkills,
+    steps: liveRunStepStore,
     hasBudget: async (id) => (await agent.spentUsdToday(id)) < (await coworkers.getCoworker(id)).dailyCapUsd,
     embed: (id, texts) => agent.asUser(id, () => embeddingsOf(ctx).embed(id, texts, 'coworkers.procedure_match')),
     same: async (id, inputs) => {
@@ -357,6 +357,21 @@ export async function liveReplyDue(agent: Pick<ModuleAgentRuntimeService, 'asUse
   }
 }
 
+/** Before anything is learned: what was learned up to 1.7 goes into the company's skills. A failure is loud and tried again at the next start. */
+async function moveOldProcedures(agent: ModuleAgentRuntimeService): Promise<void> {
+  try {
+    const [{ moveProcedures }, { coworkersDb }, { companyLocale }, { coworkersMessages }] = await Promise.all([import('./db-run-steps'), import('./db'), import('eigen-sdk/official'), import('../messages')])
+    const locale = await companyLocale()
+    const moved = await moveProcedures(coworkersDb(), agent.learnedSkills, {
+      pitfalls: coworkersMessages.t('coworkers_procedure_pitfalls', locale),
+      howToCheck: coworkersMessages.t('coworkers_procedure_check', locale),
+    })
+    if (moved > 0) console.info('[coworkers] moved the procedures into the company’s skills', { moved })
+  } catch (err) {
+    console.error('[coworkers] moving the procedures into the company’s skills failed; they are still in this module', err)
+  }
+}
+
 /**
  * Production: the database co-workers, the process's messages hub, the
  * coworker_run queue. Reloads after every co-worker change in this process,
@@ -369,7 +384,7 @@ export async function startCoworkerTurns(input: {
 }): Promise<CoworkerTurnsHandle> {
   // Messages is an official module loaded at boot: its ports exist once the official modules are in.
   await input.agent.modulesReady()
-  const [{ liveCoworkerMessages, LiveMessagesFrames }, coworkers, { liveCoworkerRunStore }, { liveCompanyContext }, { liveRhythmStore }, { liveReadTask }, { liveCoworkerWaitStore }, events, procedures] =
+  const [{ liveCoworkerMessages, LiveMessagesFrames }, coworkers, { liveCoworkerRunStore }, { liveCompanyContext }, { liveRhythmStore }, { liveReadTask }, { liveCoworkerWaitStore }, events, learning] =
     await Promise.all([
       import('./messages-port'),
       import('./index'),
@@ -379,8 +394,9 @@ export async function startCoworkerTurns(input: {
       import('./task-work'),
       import('./db-wait-store'),
       liveEventDeps(input.agent),
-      liveProcedureDeps(input.agent),
+      liveLearnDeps(input.agent),
     ])
+  await moveOldProcedures(input.agent)
   const frames = await LiveMessagesFrames.start()
   const handle = composeCoworkerTurns({
     registry: input.registry,
@@ -399,7 +415,7 @@ export async function startCoworkerTurns(input: {
     typing: frames.typing,
     replyDue: await liveReplyDue(input.agent),
     events,
-    procedures,
+    learning,
   })
   await handle.reload()
   const unsubscribe = onCoworkersChanged(() => handle.reload())

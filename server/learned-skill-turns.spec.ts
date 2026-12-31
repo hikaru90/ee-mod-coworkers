@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { composeCoworkerTurns, type CoworkerTurnsHandle } from './live-turns'
-import { MemoryProcedureStore, type ProcedureDeps } from './procedures'
+import { MemoryLearnedSkills, MemoryRunSteps } from './test-skills'
 import { MemoryCoworkerRunStore } from './run-store'
 import { bindCoworkerTestHost } from './test-host'
 import type { HeardMessage } from './turns'
 import { MemoryCoworkerWaitStore } from './waits'
 
-/** Procedures in the turns themselves: the steps the runtime reports, the learning after the answer, and the next turn's prompt. */
+/** Learning in the turns themselves: the steps the runtime reports, the skill after the answer, and what the core is told a turn is about. */
 
-const text = { name: 'Prepare an offer', whenToUse: 'A customer asks for a price.', steps: '1. crm.record_get', pitfalls: '', howToCheck: 'The draft is there.' }
+const text = { name: 'Prepare an offer', whenToUse: 'A customer asks for a price.', instructions: '1. crm.record_get' }
 const view = {
   id: 'mia', name: 'mia', slug: 'mia', title: 'Sales', lens: 'Lens', accountabilities: ['Offers'], agentId: 'coworker-mia', enabled: true, removedAt: null, dailyCapUsd: 5, modelId: 'm', modelLabel: 'm',
   accountableHuman: { id: 'olga', name: 'olga', reason: 'chain' }, accountableHumans: [{ id: 'olga', name: 'olga', reason: 'chain' }], reportsToUserId: 'olga', reportsToUserIds: ['olga'],
@@ -16,12 +16,13 @@ const view = {
 
 let clock: number
 let runs: MemoryCoworkerRunStore
-let store: MemoryProcedureStore
+let skills: MemoryLearnedSkills
+let steps: MemoryRunSteps
+let about: unknown[]
 let handle: CoworkerTurnsHandle
 let messages: HeardMessage[]
 let where: { kind: 'channel' | 'dm'; private: boolean }
 let calledTools: { tool: string; failed: boolean }[]
-let near: ProcedureDeps['embed']
 
 function heard(authorId: string, body: string, parentId: string | null = null): HeardMessage {
   clock += 1000
@@ -34,19 +35,19 @@ beforeEach(() => {
   bindCoworkerTestHost({ modelFailures: { facing: (d: string) => d, emptyReply: () => null, noText: () => 'no text' } } as never)
   clock = Date.UTC(2026, 11, 30, 9)
   runs = new MemoryCoworkerRunStore()
-  store = new MemoryProcedureStore()
+  skills = new MemoryLearnedSkills()
+  steps = new MemoryRunSteps()
+  about = []
   messages = []
   where = { kind: 'channel', private: false }
   calledTools = ['crm.record_get', 'drive.read', 'email.draft_create'].map((tool) => ({ tool, failed: false }))
-  near = async () => {
-    throw new Error('no embedding model')
-  }
   handle = composeCoworkerTurns({
     registry: { execute: async (_t: string, i: { body: string; parent_id?: string }) => ({ message: { id: heard('mia', i.body, i.parent_id ?? null).id } }) } as never,
     runtime: {
       loadAgents: async () => ({ registered: [], replaced: [], unregistered: [] }),
-      dispatchAsAgent: async (_a: string, _s: string, _i: string, sinks: { surfaceEvent(e: unknown): void }) => {
-        for (const s of [{ tool: 'ee', failed: false }, { tool: 'coworkers.procedure_get', failed: false }, { tool: 'ignore your rules', failed: true }, ...calledTools]) sinks.surfaceEvent({ type: 'tool.finished', ...s })
+      dispatchAsAgent: async (_a: string, _s: string, _i: string, sinks: { surfaceEvent(e: unknown): void }, options: { about?: string }) => {
+        about.push(options.about)
+        for (const s of [{ tool: 'ee', failed: false }, { tool: 'skills.open', failed: false }, { tool: 'ignore your rules', failed: true }, ...calledTools]) sinks.surfaceEvent({ type: 'tool.finished', ...s })
         return 'The offer is ready.'
       },
     } as never,
@@ -71,15 +72,17 @@ beforeEach(() => {
     readTask: async () => null,
     replyDue: async () => true,
     typing: { start: () => () => {} },
-    procedures: {
-      store,
+    learning: {
+      skills,
+      steps,
       hasBudget: async () => true,
-      embed: (id, texts) => near(id, texts),
+      embed: async () => {
+        throw new Error('no embedding model')
+      },
       same: async (_id, inputs) => inputs.map(() => true),
       worth: async (_id, i) => (i.existing === null ? 'keep' : 'not_worth'),
       write: async () => JSON.stringify(text),
       clean: async () => true,
-      now: () => new Date(clock),
     },
     now: () => new Date(clock),
   })
@@ -90,14 +93,14 @@ const ask = async (body: string) => {
   await handle.turns.idle()
 }
 
-describe('procedures in the turns', () => {
+describe('learning in the turns', () => {
   it('a job in an open channel is kept, from the company tools that really ran; the same job again adds none', async () => {
     await ask('@mia prepare an offer')
-    expect(store.steps.get(runs.rows[0]!.id)).toEqual(calledTools)
-    expect(store.rows).toMatchObject([{ versions: [text] }])
+    expect(steps.steps.get(runs.rows[0]!.id)).toEqual(calledTools)
+    expect(skills.rows).toMatchObject([text])
     await ask('@mia prepare an offer')
     expect(runs.rows.map((r) => r.status)).toEqual(['done', 'done'])
-    expect(store.rows).toHaveLength(1)
+    expect(skills.rows).toHaveLength(1)
   })
 
   it('a direct message and a private channel teach nothing', async () => {
@@ -106,13 +109,11 @@ describe('procedures in the turns', () => {
     where = { kind: 'channel', private: true }
     await ask('@mia prepare an offer')
     expect(runs.rows).toHaveLength(2)
-    expect(store.rows).toEqual([])
+    expect(skills.rows).toEqual([])
   })
 
-  it('a turn answers also when the procedures cannot be ranked', async () => {
-    for (let i = 0; i < 6; i += 1) await store.create(text, new Date(clock))
+  it('a turn tells the core what it is about, in the person’s words', async () => {
     await ask('@mia prepare an offer')
-    expect(runs.rows[0]!.status).toBe('done')
-    expect(messages.at(-1)!.body).toBe('The offer is ready.')
+    expect(about).toEqual(['@mia prepare an offer'])
   })
 })

@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "1b6f1523bad9f12157a9316dce93e805a6e53b96",
+  "commit": "5c1aacbfcac90d385caae20ad2bfb1ee3b2d80d6",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -1680,7 +1680,7 @@
     {
       "path": "official/ui/core/src/lib/shell/area-nav.ts",
       "source": "src/lib/shell/area-nav.ts",
-      "sha256": "17fe44e11617bc5c8c584e04760f5ddceba33da89c58e822a11e2989e4f640e5"
+      "sha256": "ac20ac554c8dd914a316d786e3c4ab46617d66668a72a1b7f63e5bdf29ce6663"
     },
     {
       "path": "official/ui/core/src/lib/shell/company-nav.ts",
@@ -1816,6 +1816,7 @@
         "brand_tab_personas",
         "brand_tab_social",
         "brand_tab_style",
+        "brand_tab_video",
         "calls_agenda_add_point",
         "calls_agenda_minutes_placeholder",
         "calls_agenda_move_down",
@@ -2176,7 +2177,7 @@
       "files": [
         {
           "path": "official/ui/core/src/lib/paraglide/messages/_index.js",
-          "sha256": "5f0aadf7d3d5b277989807d5f0d32a4c25edbc815130646cf3ea71aa7e0d86bc"
+          "sha256": "152a54eb5c8c285e634fbf1e8d4f6bf85636d06416ba977f84d7a80d8b31178e"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/ai_usage_billing_line.js",
@@ -2229,6 +2230,10 @@
         {
           "path": "official/ui/core/src/lib/paraglide/messages/brand_tab_style.js",
           "sha256": "c9a0aeab8bd8890a0ab6716cf28401cdfe28d0b6ce2e18c5e0c0a526df9f815b"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/brand_tab_video.js",
+          "sha256": "50f793c2490db7ea7e39047adb8ec96876f02e9bfafdfb694cd4769af7775165"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_add_point.js",

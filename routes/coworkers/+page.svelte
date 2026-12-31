@@ -18,7 +18,6 @@
   import { m } from '../../m'
   import CoworkerCard from '../../ui/coworker-card.svelte'
   import CoworkerCreateForm from '../../ui/coworker-create-form.svelte'
-  import Procedures from '../../ui/procedures.svelte'
   import { onMount, tick } from 'svelte'
 
   /**
@@ -29,8 +28,7 @@
    */
   let { data, form }: PageProps<typeof load, typeof actions> = $props()
 
-  // svelte-ignore state_referenced_locally -- a link that opens a procedure starts on its tab; after that the tabs decide
-  let activeTab = $state<'org' | 'manage' | 'procedures'>(data.openProcedure ? 'procedures' : 'org')
+  let activeTab = $state<'org' | 'manage'>('org')
   let createOpen = $state(false)
 
   /**
@@ -90,7 +88,6 @@
         tabs={[
           { id: 'org' as const, label: m.coworkers_tab_org_diagram() },
           { id: 'manage' as const, label: m.coworkers_tab_coworkers() },
-          { id: 'procedures' as const, label: m.coworkers_tab_procedures() },
         ]}
       />
     {/if}
@@ -122,10 +119,12 @@
               />
             {/each}
           </ul>
+          <p class="mt-4 text-sm text-muted-foreground" data-testid="coworkers-learned">
+            {m.coworkers_learned_where()}
+            <a href="/settings/skills" class="underline underline-offset-4">{m.coworkers_learned_link()}</a>
+          </p>
         {/if}
       </section>
-    {:else if data.me.canManage && activeTab === 'procedures'}
-      <Procedures procedures={data.procedures} open={data.openProcedure} {form} />
     {:else}
       <OrgDiagram people={data.people} me={data.me} {form} />
     {/if}

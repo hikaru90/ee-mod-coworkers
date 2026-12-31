@@ -29,6 +29,13 @@
       "when": 1798600000004,
       "tag": "0004_private_texts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798600000005,
+      "tag": "0005_procedures_are_skills",
+      "breakpoints": true
     }
   ]
 }

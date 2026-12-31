@@ -304,13 +304,14 @@ export const coworkerWait = pgTable('coworker_wait', {
 })
 
 /**
- * How a kind of job is done (migrations/0003_procedures.sql; server/procedures.ts), shared by all
- * co-workers. Its text is the version with the highest number; earlier ones stay.
+ * How a kind of job is done, from before the co-workers wrote into the company's skills
+ * (migrations/0003, 0005). Only read, once, to move them there; `movedAt` says it is done.
  */
 export const coworkerProcedure = pgTable('coworker_procedure', {
   id: uuid('id').primaryKey().defaultRandom(),
   enabled: boolean('enabled').default(true).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  movedAt: timestamp('moved_at', { withTimezone: true }),
 })
 
 export const coworkerProcedureVersion = pgTable(

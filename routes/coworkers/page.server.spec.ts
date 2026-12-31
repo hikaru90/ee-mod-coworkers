@@ -98,8 +98,6 @@ beforeEach(() => {
         ],
       }
     }
-    if (tool === 'coworkers.procedure_list') return { procedures: [{ id: 'p1' }] }
-    if (tool === 'coworkers.procedure_get') return { procedure: { id: 'p1' }, versions: [], note: 'n' }
     if (tool === 'coworkers.rhythm_list') {
       return { rhythms: [], targets: [{ id: 'c1', title: '#marketing', kind: 'channel' }] }
     }
@@ -165,11 +163,9 @@ describe('load', () => {
       ['admin1', 'org.chart'],
       ['admin1', 'coworkers.list'],
       ['admin1', 'coworkers.templates'],
-      ['admin1', 'coworkers.procedure_list'],
       ['admin1', 'coworkers.rhythm_list'],
     ])
-    expect(data).toMatchObject({ procedures: [{ id: 'p1' }], openProcedure: null })
-    expect(calls[4]!.input).toEqual({ user_id: 'cw1' })
+    expect(calls[3]!.input).toEqual({ user_id: 'cw1' })
     expect(data.me).toEqual({ id: 'admin1', canManage: true })
     expect((data.coworkers as { id: string }[]).map((c) => c.id)).toEqual(['cw1'])
     expect(data.rhythms).toEqual({
@@ -186,26 +182,9 @@ describe('load', () => {
   })
 })
 
-describe('procedures', () => {
-  it('?procedure=<id> opens one with its versions; an id that is not there opens nothing', async () => {
-    const at = async (id: string) => (await load({ url: new URL(`http://x/coworkers?procedure=${id}`), parent: async () => ({}), locals } as never)) as { openProcedure: unknown }
-    expect((await at('p1')).openProcedure).toMatchObject({ procedure: { id: 'p1' }, versions: [] })
-    expect(calls).toContainEqual({ user: 'admin1', tool: 'coworkers.procedure_get', input: { procedure_id: 'p1', include_versions: true } })
-    expect((await at('gone')).openProcedure).toBeNull()
-  })
-
-  it('each button runs its tool; a member is refused', async () => {
-    const text = { name: 'N', when_to_use: 'W', steps: '1. x', pitfalls: '', how_to_check: 'C' }
-    expect(await actions.procedureUpdate(ev({ procedure_id: 'p1', ...text }))).toEqual({ action: 'procedureUpdate', ok: true, userId: 'p1' })
-    await actions.procedureSetEnabled(ev({ procedure_id: 'p1', enabled: 'false' }))
-    await actions.procedureRestore(ev({ procedure_id: 'p1', version: '2' }))
-    expect(calls).toEqual([
-      { user: 'admin1', tool: 'coworkers.procedure_update', input: { procedure_id: 'p1', ...text } },
-      { user: 'admin1', tool: 'coworkers.procedure_set_enabled', input: { procedure_id: 'p1', enabled: false } },
-      { user: 'admin1', tool: 'coworkers.procedure_restore', input: { procedure_id: 'p1', version: 2 } },
-    ])
-    roleMock.mockResolvedValue('member')
-    await expect(actions.procedureRestore(ev({ procedure_id: 'p1', version: '1' }, memberLocals))).rejects.toMatchObject({ status: 403 })
+describe('what they learned', () => {
+  it('an old link to a procedure leads to the skill it is now', async () => {
+    await expect(load({ url: new URL('http://x/coworkers?procedure=p1'), parent: async () => ({}), locals } as never)).rejects.toMatchObject({ status: 302, location: '/settings/skills?skill=p1' })
   })
 })
 

@@ -8,7 +8,7 @@ import type { CoworkersDb } from './db'
  * test database (without foreign keys), then the module's migrations run as they ship.
  */
 const ADOPTED = ['coworker_run', 'coworker_event_subscription', 'coworker_event_route', 'coworker_event_observation']
-const MIGRATIONS = ['0001_coworker_wait.sql', '0002_noticing.sql', '0003_procedures.sql']
+const MIGRATIONS = ['0001_coworker_wait.sql', '0002_noticing.sql', '0003_procedures.sql', '0005_procedures_are_skills.sql']
 
 export async function moduleSchema(url: string, name: string): Promise<{ sql: postgres.Sql; db: CoworkersDb; drop(): Promise<void> }> {
   const schema = `${name}_${process.pid}`

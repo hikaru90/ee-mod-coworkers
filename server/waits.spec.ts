@@ -92,7 +92,7 @@ function startProcess(): CoworkerTurns {
       },
     },
     // Nor learned: that is procedure-turns.spec.ts.
-    procedures: { near: async () => [], saveSteps: async () => {}, finished: async () => null, learn: async () => {} },
+    learning: { saveSteps: async () => {}, finished: async () => null, learn: async () => {} },
     now,
   })
 }

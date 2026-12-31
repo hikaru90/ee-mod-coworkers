@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assembleCoworkerPrompt, coworkerTurnInput, type CoworkerPromptInput, type PromptPerson } from './prompt'
+import { assembleCoworkerPrompt, coworkerTurnAbout, coworkerTurnInput, type CoworkerPromptInput, type PromptPerson } from './prompt'
 
 /** A co-worker's per-turn system prompt (plan/phase-ai-coworkers.md §5): pure assembly, every section present. */
 
@@ -235,12 +235,12 @@ describe('assembleCoworkerPrompt', () => {
   })
 })
 
-describe('procedures', () => {
-  it('names and one line each, how to open one, and that it permits nothing; none: no section', () => {
-    const p = assembleCoworkerPrompt(input({ procedures: [{ id: 'p1', name: 'Prepare an offer', whenToUse: 'A customer asks for a price.' }] }))
-    expect(p).toContain('- Prepare an offer (p1): A customer asks for a price.')
-    expect(p).toContain('coworkers.procedure_get')
-    expect(p).toContain('knowledge, never permission')
-    expect(assembleCoworkerPrompt(input({ procedures: [] }))).not.toContain('How jobs were done here before')
+describe('what a turn is about', () => {
+  const trigger = { kind: 'assignment', from: ann, body: 'Offer' } as const
+  it('the task and what was asked; a job that goes on: its own note, not the line that says so', () => {
+    const task = { title: 'Offer', context: 'For the fair' } as never
+    expect(coworkerTurnAbout({ task, trigger })).toBe('Offer\nFor the fair\nOffer')
+    const woken = [{ kind: 'date', outcome: 'date', tool: null, note: 'Send the offer', since: 'x' }] as const
+    expect(coworkerTurnAbout({ task: null, trigger: { ...trigger, continuing: true }, woken: [...woken] })).toBe('Send the offer')
   })
 })

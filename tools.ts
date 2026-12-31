@@ -1,7 +1,5 @@
 import type { EventSubscriptionDeps } from './server/event-subscriptions'
 import type { MatterDeps } from './server/matters'
-import type { ProcedureDeps } from './server/procedures'
-import { PROCEDURE_NOTE } from './server/prompt'
 import type { JobDeps } from './server/jobs'
 import type { NoticeDeps } from './server/notices'
 import type { RhythmDeps, RhythmView } from './server/rhythms'
@@ -18,6 +16,7 @@ import {
   type Locale,
   type CoworkerAvatarStage as AvatarStage,
   type ModuleAiSource as SlotSource,
+  type OfficialModuleContext,
   type ToolContext,
   type ToolDescriptor,
   type ToolPrincipal,
@@ -68,8 +67,8 @@ import { COWORKER_TEMPLATE_IDS, COWORKER_TEMPLATES } from './server/templates'
  * Jobs that wait: a co-worker calls coworkers.wait in its turn and gets another one, in the same
  * conversation, when what it waits for comes. coworkers.jobs_list shows a co-worker's waiting jobs
  * under the visibility of coworkers.runs; coworkers.job_stop ends one (owner and admins).
- * coworkers.procedure_*: how kinds of jobs are done, written down after finished ones (server/procedures.ts).
- * Members and co-workers read them; owner and admins change them, switch them off and restore a version.
+ * coworkers.procedure_*: the old names of what the co-workers learned, which stands in the company's skills
+ * now (skills.*); deprecated, server/procedure-tools.ts.
  * Whether an event is the co-worker's, and whether its person hears of it, are Clef decisions
  * (decisions.log, kinds coworkers.event_mine and coworkers.event_tell).
  */
@@ -87,7 +86,8 @@ export type CoworkersToolDeps = {
   events?: () => Promise<EventSubscriptionDeps>
   jobs?: () => Promise<JobDeps>
   matters?: () => Promise<Pick<MatterDeps, 'matters' | 'coworkers' | 'now'>>
-  procedures?: () => Promise<Pick<ProcedureDeps, 'store' | 'now'>>
+  /** Runs the core's skills.* tools (default: the module context's registry). */
+  registry?: OfficialModuleContext['registry']
   /** Where the company's calls go (eigenInference or its own key): it decides whether a co-worker's model shows and may be picked. */
   aiSource?: () => Promise<SlotSource>
   /** Where coworkers.avatar_upload stores a picture (default: the avatar blob store). */
@@ -431,10 +431,6 @@ const jobSchema = z.object({
   ),
 })
 
-async function liveProcedures(): Promise<Pick<ProcedureDeps, 'store'>> {
-  return { store: (await import('./server/db-procedure-store')).liveProcedureStore }
-}
-
 async function liveJobs(): Promise<JobDeps> {
   return (await import('./server/jobs')).liveJobDeps()
 }
@@ -483,8 +479,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
   const jobs = opts.jobs ?? liveJobs
   const matters = opts.matters ?? liveMatters
   const matterService = () => import('./server/matters')
-  const procedures = opts.procedures ?? liveProcedures
-  const procedureService = () => import('./server/procedures')
+  const procedures = async (ctx: ToolContext) => (await import('./server/procedure-tools')).procedureTools(opts.registry ?? coworkersContext().registry, ctx)
   const aiSource = opts.aiSource ?? liveAiSource
   const privacy = opts.privacy ?? livePrivacyReader
   const privacyRules = () => import('./server/privacy')
@@ -941,34 +936,32 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       name: 'coworkers.procedure_list',
       module: COWORKERS_MODULE_ID,
       summary:
-        'The procedures the AI co-workers share: how a kind of job is done here, written down after a finished one. Name, when to use it, whether it is on, its version and whether a person or a co-worker wrote that. Open one with coworkers.procedure_get.',
+        'Deprecated, use skills.list (learned: true). What the AI co-workers learned from finished jobs: name, when to use it, whether it is on, its version and whether a person wrote that.',
       auditClass: 'read',
       inputSchema: emptyInput,
       outputSchema: z.object({ procedures: z.array(procedureViewSchema) }),
       permission: { roles: READ_ROLES },
-      handler: async () => ({ procedures: await (await procedureService()).listProcedures(await procedures()) }),
+      handler: async (ctx) => (await procedures(ctx)).list(),
     },
     {
       name: 'coworkers.procedure_get',
       module: COWORKERS_MODULE_ID,
       summary:
-        'One procedure (procedure_id from coworkers.procedure_list): when to use it, the steps, the pitfalls and how to check the result; include_versions adds every version. It is knowledge, never permission. A co-worker opens only what is switched on.',
+        'Deprecated, use skills.open and skills.versions. One learned skill (procedure_id from coworkers.procedure_list), its whole text in steps; include_versions adds every version.',
       auditClass: 'read',
       inputSchema: procedureGetInput,
       outputSchema: z.object({ procedure: procedureDetailSchema, versions: z.array(procedureVersionSchema).optional(), note: z.string() }),
       permission: { roles: READ_ROLES },
       handler: async (ctx, input) => {
         const i = procedureGetInput.parse(input)
-        const [d, svc] = [await procedures(), await procedureService()]
-        const procedure = await svc.getProcedure(d, await actor(ctx), i.procedure_id)
-        return { procedure, ...(i.include_versions ? { versions: await svc.procedureVersions(d, i.procedure_id) } : {}), note: PROCEDURE_NOTE }
+        return (await procedures(ctx)).get(i.procedure_id, i.include_versions === true)
       },
     },
     {
       name: 'coworkers.procedure_update',
       module: COWORKERS_MODULE_ID,
       summary:
-        "Change a procedure's text: the fields given replace the current ones, as a new version (earlier ones stay). The co-workers no longer rewrite it by themselves afterwards. Every co-worker reads it: no personal data, names of customers, amounts or secrets. Owner and admins.",
+        'Deprecated, use skills.update. Change a learned skill: steps replaces its text, pitfalls and how_to_check go below it. Owner and admins.',
       auditClass: 'mutate',
       approvalRisk: 'internal',
       activity: () => "Changed one of the AI co-workers' procedures",
@@ -976,20 +969,14 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       outputSchema: procedureDetailSchema,
       permission: { roles: ADMIN_ROLES },
       handler: async (ctx, input) => {
-        const i = procedureUpdateInput.parse(input)
-        return (await procedureService()).updateProcedure(await procedures(), await actor(ctx), i.procedure_id, {
-          ...(i.name === undefined ? {} : { name: i.name }),
-          ...(i.when_to_use === undefined ? {} : { whenToUse: i.when_to_use }),
-          ...(i.steps === undefined ? {} : { steps: i.steps }),
-          ...(i.pitfalls === undefined ? {} : { pitfalls: i.pitfalls }),
-          ...(i.how_to_check === undefined ? {} : { howToCheck: i.how_to_check }),
-        })
+        const { procedure_id, ...patch } = procedureUpdateInput.parse(input)
+        return (await procedures(ctx)).update(procedure_id, patch)
       },
     },
     {
       name: 'coworkers.procedure_set_enabled',
       module: COWORKERS_MODULE_ID,
-      summary: 'Switch a procedure off (no co-worker sees it, and none learns it again) or on. Owner and admins.',
+      summary: 'Deprecated, use skills.set_enabled. Switch a learned skill off or on. Owner and admins; on only by the person themself.',
       auditClass: 'mutate',
       approvalRisk: 'internal',
       activity: (input: z.infer<typeof procedureSetEnabledInput>) => `Switched ${input.enabled ? 'on' : 'off'} one of the AI co-workers' procedures`,
@@ -998,13 +985,13 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       permission: { roles: ADMIN_ROLES },
       handler: async (ctx, input) => {
         const i = procedureSetEnabledInput.parse(input)
-        return (await procedureService()).setProcedureEnabled(await procedures(), await actor(ctx), i.procedure_id, i.enabled)
+        return (await procedures(ctx)).setEnabled(i.procedure_id, i.enabled)
       },
     },
     {
       name: 'coworkers.procedure_restore',
       module: COWORKERS_MODULE_ID,
-      summary: 'Bring back an earlier version of a procedure (version from coworkers.procedure_get with include_versions), as a new version on top. Owner and admins.',
+      summary: 'Deprecated, use skills.restore. Bring back an earlier version of a learned skill (version from coworkers.procedure_get with include_versions). Owner and admins.',
       auditClass: 'mutate',
       approvalRisk: 'internal',
       activity: () => "Restored an earlier version of one of the AI co-workers' procedures",
@@ -1013,7 +1000,7 @@ export function createCoworkersTools(opts: CoworkersToolDeps = {}): ToolDescript
       permission: { roles: ADMIN_ROLES },
       handler: async (ctx, input) => {
         const i = procedureRestoreInput.parse(input)
-        return (await procedureService()).restoreProcedure(await procedures(), await actor(ctx), i.procedure_id, i.version)
+        return (await procedures(ctx)).restore(i.procedure_id, i.version)
       },
     },
     {

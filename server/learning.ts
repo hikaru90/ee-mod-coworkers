@@ -1,10 +1,10 @@
 import { isWakeRun, type CoworkerRunRow, type CoworkerRunStore } from './run-store'
-import type { FinishedJob, ProcedureStore } from './procedures'
+import type { FinishedJob, RunStepStore } from './learned-skills'
 import type { CoworkerTurnsDeps } from './turns'
 import type { CoworkerWaitRow, CoworkerWaitStore } from './waits'
 
 /**
- * Which finished jobs the co-workers may learn a procedure from (procedures.ts), decided by where the
+ * Which finished jobs the co-workers may learn from (learned-skills.ts), decided by where the
  * job ran and who asked, never by what it says. A job that waited is done over several runs: each of
  * them has to qualify.
  *
@@ -13,7 +13,7 @@ import type { CoworkerWaitRow, CoworkerWaitStore } from './waits'
  */
 
 export type LearningDeps = {
-  steps: Pick<ProcedureStore, 'stepsOf'>
+  steps: Pick<RunStepStore, 'stepsOf'>
   runs: Pick<CoworkerRunStore, 'get'>
   waits: Pick<CoworkerWaitStore, 'wokenBy' | 'listLive'>
 } & Pick<CoworkerTurnsDeps, 'messages' | 'rhythms' | 'tasks'>
