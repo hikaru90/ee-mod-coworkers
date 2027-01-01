@@ -127,7 +127,8 @@ export type CoworkerTurnsDeps = {
   /** Posts as the co-worker (messages.post through the kernel, as its principal). */
   post(coworkerId: string, input: { conversationId: string; body: string; parentId: string | null }): Promise<{ id: string }>
   /**
-   * Does a person's message that reached the co-worker (a DM, an @mention) call for its reply?
+   * Does a person's message that reached the co-worker where others are too (a group chat, an
+   * @mention in a channel) call for its reply? Never asked in a direct chat with it: that always answers.
    * The decision kind coworkers.reply_due (Clef, enforced; wish 7232634b): false queues no turn, so a
    * summary or report shared with it gets no reply. Throws when Clef gave no answer (fail loud).
    */
@@ -368,24 +369,34 @@ export class CoworkerTurns {
       return
     }
     if (!kind) return
-    // Wish 7232634b: the co-worker answers only when the message calls for a reply (Clef decides; never the LLM, never keywords).
-    const author = people.find((p) => p.id === m.authorId)
-    const due = await this.deps.replyDue({
-      coworker: { id: view.id, name: view.name, title: view.title, lens: view.lens },
-      message: {
-        id: m.id,
-        trigger: kind,
-        conversationKind: c.kind,
-        isReply: m.parentId !== null,
-        authorId: m.authorId,
-        authorName: author ? author.name.trim() || author.email : 'Former member',
-        body: m.body,
-      },
-    })
-    if (!due) return
+    // A direct chat with the co-worker: every message gets an answer, and nothing decides otherwise (owner, 2027-01-01).
+    // Where others are in the conversation too, it answers only when the message calls for its reply
+    // (wish 7232634b; Clef decides, never the LLM, never keywords).
+    if (!(await this.isDirectChat(coworkerId, m.authorId, c))) {
+      const author = people.find((p) => p.id === m.authorId)
+      const due = await this.deps.replyDue({
+        coworker: { id: view.id, name: view.name, title: view.title, lens: view.lens },
+        message: {
+          id: m.id,
+          trigger: kind,
+          conversationKind: c.kind,
+          isReply: m.parentId !== null,
+          authorId: m.authorId,
+          authorName: author ? author.name.trim() || author.email : 'Former member',
+          body: m.body,
+        },
+      })
+      if (!due) return
+    }
     await this.deps.runs.enqueue(run)
     // Every process that heard it drains: the claim decides who runs it (a redelivery finds it queued or running).
     await this.drain(coworkerId, key)
+  }
+
+  /** A DM with nobody in it but the author and the co-worker. */
+  private async isDirectChat(coworkerId: string, authorId: string, c: Conversation): Promise<boolean> {
+    if (c.kind !== 'dm') return false
+    return (await this.deps.messages.memberIds(c.id)).every((id) => id === coworkerId || id === authorId)
   }
 
   private async drainThread(coworkerId: string, key: ThreadKey): Promise<void> {
